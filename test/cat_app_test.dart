@@ -102,6 +102,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Порода 5'), findsOneWidget);
     expect(find.text('Лайки: 2'), findsOneWidget);
+
+    final drag = await tester.startGesture(
+      tester.getCenter(element('cat_card')),
+    );
+    await drag.moveBy(const Offset(38, 0));
+    await tester.tap(element('like_button'));
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Порода 6'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Порода 6'), findsOneWidget);
+    expect(find.text('Лайки: 3'), findsOneWidget);
   });
 
   testWidgets('details, Back, catalog and theme preserve the session', (

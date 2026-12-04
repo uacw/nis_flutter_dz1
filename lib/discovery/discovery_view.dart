@@ -40,6 +40,7 @@ class _DiscoveryViewState extends State<DiscoveryView>
   }
 
   void _dragBy(double delta) {
+    if (widget.model.phase != CardPhase.ready) return;
     final position = _position;
     _motion.stop();
     setState(() => _from = _to = position + delta);
@@ -58,6 +59,7 @@ class _DiscoveryViewState extends State<DiscoveryView>
   }
 
   Future<void> _springBack() async {
+    if (widget.model.phase != CardPhase.ready) return;
     try {
       await _move(0, const Duration(milliseconds: 190));
     } on TickerCanceled {
@@ -121,6 +123,7 @@ class _DiscoveryViewState extends State<DiscoveryView>
                                         .24,
                                       ),
                                       child: GestureDetector(
+                                        key: ValueKey(presentation),
                                         onTap: ready
                                             ? () => _details(context, cat)
                                             : null,
@@ -150,7 +153,6 @@ class _DiscoveryViewState extends State<DiscoveryView>
                                               }
                                             : null,
                                         child: TweenAnimationBuilder<double>(
-                                          key: ValueKey(presentation),
                                           tween: Tween(begin: .96, end: 1),
                                           duration:
                                               MediaQuery.disableAnimationsOf(
