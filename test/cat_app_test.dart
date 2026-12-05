@@ -221,6 +221,7 @@ void main() {
     final repository = CatRepository(apiWith((_) async => jsonResponse([])));
     for (final (value, expected) in [
       (1, '1 год'),
+      ('1', '1 год'),
       ('2', '2 года'),
       ('5', '5 лет'),
       ('11', '11 лет'),

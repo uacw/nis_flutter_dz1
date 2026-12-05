@@ -30,21 +30,15 @@ class Breed {
     if (id == null || name == null) return null;
     final affection = value['affection_level'];
     final image = value['image'];
-    final description = _text(value['description']);
-    final tail = description == null
-        ? null
-        : _shiftedTraitTail.firstMatch(description);
     return Breed(
       id: id,
       name: name,
       image: image is Map ? imageUrl(image['url']) : null,
       referenceImageId: _text(value['reference_image_id']),
-      description: tail == null
-          ? description
-          : description!.substring(0, tail.start + 1),
+      description: _text(value['description']),
       origin: _text(value['origin']),
-      lifeSpan: tail == null ? _parseLifeSpan(value['life_span']) : null,
-      temperament: tail == null ? _text(value['temperament']) : null,
+      lifeSpan: _parseLifeSpan(value['life_span']),
+      temperament: _text(value['temperament']),
       affection: affection is int && affection >= 1 && affection <= 5
           ? affection
           : null,
@@ -52,12 +46,6 @@ class Breed {
   }
 }
 
-const _rangeNumber = r'\d+(?:\.\d+)?';
-const _csvRange = '$_rangeNumber\\s*[-–]\\s*$_rangeNumber';
-final _shiftedTraitTail = RegExp(
-  r'[.!?]\s*,\s*'
-  '(?:$_csvRange\\s*,\\s*){8}(?:$_csvRange|Unknown)\$',
-);
 final _lifeSpanPattern = RegExp(r'^(\d+)(?:\s*[-–]\s*(\d+))?$');
 
 LifeSpan? _parseLifeSpan(Object? value) {

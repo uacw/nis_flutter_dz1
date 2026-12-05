@@ -27,39 +27,22 @@ CatApi apiWith(Future<http.Response> Function(http.Request) handler) => CatApi(
 );
 
 void main() {
-  test('only strips a complete shifted CSV tail after the description', () {
-    const fixtures = {
-      'Caracat': '16-22,41-56,14-20,36-51,20-30,9.1-13.6,15-25,6.8-11.3,15-20',
-      'Kellas Cat': '14-18,36-46,12-16,30-41,8-15,3.6-6.8,6-12,2.7-5.4,Unknown',
-    };
-    for (final MapEntry(key: name, value: tail) in fixtures.entries) {
-      final record = {
-        'id': 'breed',
-        'name': name,
-        'description': 'The breed weighs 9.1 kg.,$tail',
-        'origin': 'Europe',
-        'life_span': '1',
-        'temperament': 'Brush 1 or 2 times per week.',
-        'affection_level': 4,
-      };
-      final breed = Breed.parse(record)!;
-      expect(breed.description, 'The breed weighs 9.1 kg.');
-      expect(breed.lifeSpan, isNull);
-      expect(breed.temperament, isNull);
-      expect(breed.origin, 'Europe');
-      expect(breed.affection, 4);
+  test('preserves the Caracat description and parses traits independently', () {
+    const description =
+        'Large hybrid between caracal and domestic cat. Extremely rare and '
+        'controversial.,16-22,41-56,14-20,36-51,20-30,9.1-13.6,15-25,6.8-11.3,15-20';
+    const temperament = 'Minimal grooming needed';
+    final breed = Breed.parse({
+      'id': 'cara',
+      'name': 'Caracat',
+      'description': description,
+      'life_span': '1',
+      'temperament': temperament,
+    })!;
 
-      for (final description in [
-        'The breed weighs 9.1 kg and was documented in 1984.',
-        'The breed weighs 9.1 kg. 3-4,9-12',
-        'Known numeric ranges for this breed are $tail',
-      ]) {
-        final ordinary = Breed.parse({...record, 'description': description})!;
-        expect(ordinary.description, description);
-        expect(ordinary.lifeSpan, (min: 1, max: null));
-        expect(ordinary.temperament, record['temperament']);
-      }
-    }
+    expect(breed.description, description);
+    expect(breed.lifeSpan, (min: 1, max: null));
+    expect(breed.temperament, temperament);
   });
 
   test('preserves prefix and parses partial and valid cats', () async {
