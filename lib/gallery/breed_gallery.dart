@@ -191,10 +191,13 @@ class _GalleryPageStatus extends StatelessWidget {
         ),
       );
     }
-    return IconButton.filledTonal(
-      tooltip: 'Повторить загрузку списка фото',
-      onPressed: model.loadNext,
-      icon: const Icon(Icons.refresh),
+    return Semantics(
+      identifier: 'retry_button',
+      child: IconButton.filledTonal(
+        tooltip: 'Повторить загрузку списка фото',
+        onPressed: model.loadNext,
+        icon: const Icon(Icons.refresh),
+      ),
     );
   }
 }

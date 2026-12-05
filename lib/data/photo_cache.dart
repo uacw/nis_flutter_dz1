@@ -145,11 +145,10 @@ class PhotoCache {
       }
     }
     final abort = Completer<void>();
-    final request = http.AbortableRequest(
-      'GET',
-      uri,
-      abortTrigger: abort.future,
-    )..headers.addAll(headers);
+    final request =
+        http.AbortableRequest('GET', uri, abortTrigger: abort.future)
+          ..followRedirects = false
+          ..headers.addAll(headers);
     final response = await _client
         .send(request)
         .then(http.Response.fromStream)

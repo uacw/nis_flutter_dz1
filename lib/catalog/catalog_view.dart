@@ -132,12 +132,17 @@ class _CatalogViewState extends State<CatalogView> {
                                       error.message,
                                       textAlign: TextAlign.center,
                                     ),
-                                  TextButton(
-                                    onPressed: model.loadNext,
-                                    child: Text(
-                                      model.failure == null
-                                          ? 'Загрузить ещё'
-                                          : 'Повторить',
+                                  Semantics(
+                                    identifier: model.failure == null
+                                        ? null
+                                        : 'retry_button',
+                                    child: TextButton(
+                                      onPressed: model.loadNext,
+                                      child: Text(
+                                        model.failure == null
+                                            ? 'Загрузить ещё'
+                                            : 'Повторить',
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -193,10 +198,13 @@ class _SortStatus extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Повторить сортировку ${target.label}',
-            onPressed: () => model.sort(target),
-            icon: const Icon(Icons.refresh),
+          Semantics(
+            identifier: 'retry_button',
+            child: IconButton(
+              tooltip: 'Повторить сортировку ${target.label}',
+              onPressed: () => model.sort(target),
+              icon: const Icon(Icons.refresh),
+            ),
           ),
         ],
       );

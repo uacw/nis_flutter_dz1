@@ -108,16 +108,17 @@ class DiscoveryModel extends ChangeNotifier {
   }
 
   void retryPhoto(int presentation) {
+    final cat = _cat;
     if (_disposed ||
         _phase != CardPhase.ready ||
         _presentation != presentation ||
-        _cat == null) {
+        cat == null) {
       return;
     }
-    _photos.remove(_cat!.photo);
+    _photos.remove(cat.photo);
     _photoPhase = PhotoPhase.loading;
     notifyListeners();
-    unawaited(_watchPhoto(_cat!.photo, presentation));
+    unawaited(_watchPhoto(cat.photo, presentation));
   }
 
   Future<void> _watchPhoto(Uri uri, int presentation) async {

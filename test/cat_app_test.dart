@@ -281,6 +281,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Фото не загрузилось'), findsOneWidget);
     expect(find.byTooltip('Повторить загрузку фото'), findsOneWidget);
+    expect(find.bySemanticsIdentifier('retry_button'), findsOneWidget);
     expect(find.text('Лайки: 1'), findsOneWidget);
     await tester.tap(element('photo_retry'));
     await tester.pump();

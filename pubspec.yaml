@@ -1,7 +1,7 @@
 name: nis_flutter_dz1
-description: "A new Flutter project."
+description: "Кототиндер — карточки котов и каталог пород TheCatAPI."
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.0.0+7
 
 environment:
   sdk: ^3.14.0

@@ -112,11 +112,14 @@ class _CatPhotoState extends State<CatPhoto> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.filledTonal(
-          key: const ValueKey('photo_retry'),
-          tooltip: 'Повторить загрузку фото',
-          onPressed: _retry,
-          icon: const Icon(Icons.refresh),
+        Semantics(
+          identifier: 'retry_button',
+          child: IconButton.filledTonal(
+            key: const ValueKey('photo_retry'),
+            tooltip: 'Повторить загрузку фото',
+            onPressed: _retry,
+            icon: const Icon(Icons.refresh),
+          ),
         ),
         const Text('Фото не загрузилось', textAlign: TextAlign.center),
       ],
