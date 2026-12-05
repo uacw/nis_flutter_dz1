@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/cat.dart';
 import '../data/cat_api.dart';
-import '../discovery/discovery_view.dart' show CatImageBuilder;
 import '../ui/breed_details.dart';
 import '../ui/cat_photo.dart';
 import '../ui/load_status.dart';
@@ -94,7 +93,10 @@ class _CatalogViewState extends State<CatalogView> {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     if (model.sorting)
-                      Text('Загружаем ${target.label}…')
+                      Semantics(
+                        liveRegion: true,
+                        child: Text('Загружаем ${target.label}…'),
+                      )
                     else if (model.sortFailure case final error?) ...[
                       Flexible(child: Text(error.message)),
                       TextButton(
@@ -218,11 +220,7 @@ class _BreedTileState extends State<_BreedTile> {
                     child: uri == null
                         ? placeholder
                         : Image(
-                            image: ResizeImage.resizeIfNeeded(
-                              420,
-                              null,
-                              widget.imageFor(uri),
-                            ),
+                            image: thumbnailImage(uri, widget.imageFor),
                             fit: BoxFit.cover,
                             excludeFromSemantics: true,
                             errorBuilder: (_, _, _) => placeholder,

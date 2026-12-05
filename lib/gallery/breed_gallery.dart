@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 
 import '../data/cat.dart';
 import '../data/cat_repository.dart';
-import '../discovery/discovery_view.dart' show CatImageBuilder;
 import '../ui/cat_photo.dart';
 import 'gallery_model.dart';
 
@@ -42,19 +39,6 @@ class _BreedGalleryState extends State<BreedGallery> {
     super.dispose();
   }
 
-  void _prepareNeighbors() {
-    final photos = _model.photos;
-    for (final i in [_model.index - 1, _model.index, _model.index + 1]) {
-      if (i >= 0 && i < photos.length) {
-        precacheImage(
-          widget.imageFor(photos[i].url),
-          context,
-          onError: (_, _) {},
-        );
-      }
-    }
-  }
-
   Future<void> _open() async {
     if (_model.photos.isEmpty) return;
     await Navigator.of(context).push(
@@ -79,11 +63,6 @@ class _BreedGalleryState extends State<BreedGallery> {
     listenable: _model,
     builder: (context, _) {
       final photos = _model.photos;
-      if (photos.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _prepareNeighbors();
-        });
-      }
       return SizedBox(
         key: const ValueKey('breed_gallery'),
         height: 260,
@@ -102,19 +81,20 @@ class _BreedGalleryState extends State<BreedGallery> {
                     key: const ValueKey('gallery_pages'),
                     controller: _pages,
                     itemCount: photos.length,
+                    allowImplicitScrolling: true,
                     onPageChanged: _model.select,
                     itemBuilder: (context, index) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
                       onTap: _open,
                       child: CatPhoto(
                         key: ValueKey(photos[index].url),
                         provider: widget.imageFor(photos[index].url),
                         fit: BoxFit.contain,
-                        placeholder: widget.breed.image == photos[index].url
-                            ? ResizeImage.resizeIfNeeded(
-                                420,
-                                null,
-                                widget.imageFor(photos[index].url),
-                              )
+                        placeholder:
+                            widget.breed.image == photos[index].url ||
+                                widget.breed.referenceImageId ==
+                                    photos[index].id
+                            ? thumbnailImage(photos[index].url, widget.imageFor)
                             : null,
                       ),
                     ),
@@ -219,26 +199,13 @@ class _FullscreenGalleryState extends State<_FullscreenGallery> {
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final photos = widget.model.photos;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              for (final i in [
-                widget.model.index - 1,
-                widget.model.index,
-                widget.model.index + 1,
-              ]) {
-                if (i < 0 || i >= photos.length) continue;
-                final provider = widget.imageFor == catImage
-                    ? fullPhotoImage(photos[i].url)
-                    : widget.imageFor(photos[i].url);
-                precacheImage(provider, context, onError: (_, _) {});
-              }
-            });
             return Stack(
               children: [
                 PhotoViewGallery.builder(
                   key: const ValueKey('fullscreen_gallery'),
                   pageController: _pages,
                   itemCount: photos.length,
+                  allowImplicitScrolling: true,
                   onPageChanged: widget.model.select,
                   backgroundDecoration: const BoxDecoration(
                     color: Colors.black,
@@ -253,9 +220,10 @@ class _FullscreenGalleryState extends State<_FullscreenGallery> {
                         maxScale: PhotoViewComputedScale.contained * 4,
                         child: CatPhoto(
                           key: ValueKey(photos[index].url),
-                          provider: widget.imageFor == catImage
-                              ? fullPhotoImage(photos[index].url)
-                              : widget.imageFor(photos[index].url),
+                          provider: fullPhotoImage(
+                            photos[index].url,
+                            widget.imageFor,
+                          ),
                           fit: BoxFit.contain,
                         ),
                       ),

@@ -5,13 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../data/cat_api.dart';
 import '../data/photo_cache.dart';
 
-ImageProvider<Object> catImage(Uri uri) =>
-    ResizeImage.resizeIfNeeded(960, null, CachedPhotoImage(uri));
+typedef CatImageBuilder = ImageProvider<Object> Function(Uri uri);
 
-ImageProvider<Object> thumbnailImage(Uri uri) =>
-    ResizeImage.resizeIfNeeded(420, null, CachedPhotoImage(uri));
+ImageProvider<Object> catImage(Uri uri) => _sizedPhoto(uri, 960);
 
-ImageProvider<Object> fullPhotoImage(Uri uri) => CachedPhotoImage(uri);
+ImageProvider<Object> thumbnailImage(Uri uri, CatImageBuilder imageFor) =>
+    imageFor == catImage ? _sizedPhoto(uri, 420) : imageFor(uri);
+
+ImageProvider<Object> fullPhotoImage(Uri uri, CatImageBuilder imageFor) =>
+    imageFor == catImage ? _sizedPhoto(uri, 2560) : imageFor(uri);
+
+ImageProvider<Object> _sizedPhoto(Uri uri, int dimension) => ResizeImage(
+  CachedPhotoImage(uri),
+  width: dimension,
+  height: dimension,
+  policy: ResizeImagePolicy.fit,
+);
 
 Future<void> prepareCatPhoto(Uri uri) async {
   final stream = catImage(uri).resolve(ImageConfiguration.empty);
@@ -150,8 +159,12 @@ class _CatPhotoState extends State<CatPhoto> {
       errorBuilder: (context, _, _) {
         final callback = widget.onError;
         if (callback != null) {
+          final generation = _generation;
+          final attempt = _attempt;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) callback();
+            if (mounted && generation == _generation && attempt == _attempt) {
+              callback();
+            }
           });
         }
         return _failure();

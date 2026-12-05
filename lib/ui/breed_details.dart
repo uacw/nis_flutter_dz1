@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/cat.dart';
 import '../data/cat_repository.dart';
-import '../discovery/discovery_view.dart' show CatImageBuilder;
 import '../gallery/breed_gallery.dart';
 import 'cat_photo.dart';
 

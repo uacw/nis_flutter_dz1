@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:nis_flutter_dz1/data/cat.dart';
 import 'package:nis_flutter_dz1/data/cat_repository.dart';
+import 'package:nis_flutter_dz1/data/photo_cache.dart';
 import 'package:nis_flutter_dz1/gallery/breed_gallery.dart';
 import 'package:nis_flutter_dz1/ui/breed_details.dart';
+import 'package:nis_flutter_dz1/ui/cat_photo.dart';
 
 import 'cat_app_test.dart' show pixel;
 import 'cat_data_test.dart' show apiWith;
@@ -24,7 +28,42 @@ Future<void> warm(WidgetTester tester) async => tester.runAsync(
   () => precacheImage(pixel, tester.element(find.byType(Scaffold).first)),
 );
 
+class RetryImage extends ImageProvider<RetryImage> {
+  RetryImage(this.image);
+
+  final ui.Image image;
+  bool failing = false;
+  int loads = 0;
+
+  @override
+  Future<RetryImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(RetryImage key, ImageDecoderCallback decode) {
+    loads++;
+    return OneFrameImageStreamCompleter(
+      failing
+          ? Future.error(StateError('This photo is temporarily unavailable'))
+          : SynchronousFuture(ImageInfo(image: image.clone())),
+    );
+  }
+}
+
 void main() {
+  test('production photo sizes wrap the original provider once', () {
+    final uri = Uri.https('images.example', '/reference.jpg');
+    for (final provider in [
+      catImage(uri),
+      thumbnailImage(uri, catImage),
+      fullPhotoImage(uri, catImage),
+    ]) {
+      final resized = provider as ResizeImage;
+      expect(resized.imageProvider, CachedPhotoImage(uri));
+      expect(resized.policy, ResizeImagePolicy.fit);
+    }
+  });
+
   testWidgets(
     'gallery keeps its area on early open and shows one photo without arrows',
     (tester) async {
@@ -141,4 +180,54 @@ void main() {
     expect(find.text('Фото недоступны'), findsOneWidget);
     expect(find.byKey(const ValueKey('gallery_next')), findsNothing);
   });
+
+  testWidgets(
+    'fullscreen retries the selected photo and loads only neighbors',
+    (tester) async {
+      final decoded = await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(pixel.bytes);
+        final frame = await codec.getNextFrame();
+        codec.dispose();
+        return frame.image;
+      });
+      addTearDown(decoded!.dispose);
+      final requested = <Uri, RetryImage>{};
+      final current = Uri.https('images.example', '/0.jpg');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BreedGallery(
+              breed: const Breed(id: 'b', name: 'Breed'),
+              repository: CatRepository(apiWith((_) async => images(12))),
+              imageFor: (uri) => requested.putIfAbsent(
+                uri,
+                () => RetryImage(decoded)..failing = uri == current,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(requested.keys.map((uri) => uri.path), ['/0.jpg', '/1.jpg']);
+      final gallery = find.byKey(const ValueKey('breed_gallery'));
+      await tester.tapAt(tester.getTopLeft(gallery) + const Offset(60, 35));
+      await tester.pumpAndSettle();
+      final fullscreen = find.byKey(const ValueKey('fullscreen_gallery'));
+      final retry = find.descendant(
+        of: fullscreen,
+        matching: find.byTooltip('Повторить загрузку фото'),
+      );
+      expect(retry, findsOneWidget);
+      final image = requested[current]!;
+      final loadCount = image.loads;
+      image.failing = false;
+      await tester.tap(retry);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(image.loads, loadCount + 1);
+      expect(retry, findsNothing);
+      expect(fullscreen, findsOneWidget);
+      expect(requested.keys.map((uri) => uri.path), ['/0.jpg', '/1.jpg']);
+    },
+  );
 }

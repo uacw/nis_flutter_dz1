@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,10 +14,11 @@ void main() {
       final directory = await Directory.systemTemp.createTemp('cat-cache-');
       addTearDown(() => directory.delete(recursive: true));
       var requests = 0;
+      const bytesPerPhoto = 256 * 1024;
       final client = MockClient((_) async {
         requests++;
         return http.Response.bytes(
-          List.filled(128, requests % 256),
+          List.filled(bytesPerPhoto, requests % 256),
           200,
           headers: {'cache-control': 'public, max-age=14400'},
         );
@@ -31,10 +33,42 @@ void main() {
       for (var i = 0; i < 128; i++) {
         expect(
           await reopened.get(Uri.https('images.example', '/$i')),
-          hasLength(128),
+          hasLength(bytesPerPhoto),
         );
       }
       expect(requests, 128);
+    },
+  );
+
+  test(
+    'reopening cleans interrupted writes and preserves complete photos',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('cat-cache-');
+      addTearDown(() => directory.delete(recursive: true));
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {'cache-control': 'max-age=60'},
+        );
+      });
+      PhotoCache open() =>
+          PhotoCache(client: client, directory: () async => directory);
+      final url = Uri.https('images.example', '/existing');
+      await open().get(url);
+      final stray = File('${directory.path}/${sha256.convert([10])}');
+      final pendingImage = File('${stray.path}.tmp');
+      final pendingIndex = File('${directory.path}/index.json.tmp');
+      for (final file in [stray, pendingImage, pendingIndex]) {
+        await file.writeAsBytes([4, 5]);
+      }
+      expect(await open().get(url), [1, 2, 3]);
+      expect(requests, 1);
+      for (final file in [stray, pendingImage, pendingIndex]) {
+        expect(await file.exists(), isFalse);
+      }
     },
   );
 

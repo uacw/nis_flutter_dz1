@@ -28,6 +28,7 @@ class PhotoCache {
   final int maxEntries;
   final int maxBytes;
   final Duration timeout;
+  static final _imageFile = RegExp(r'^[a-f0-9]{64}$');
   final _inFlight = <Uri, Future<Uint8List>>{};
   Future<void> _tail = Future.value();
   Map<String, dynamic>? _index;
@@ -57,23 +58,50 @@ class PhotoCache {
     final dir = await _directory();
     await dir.create(recursive: true);
     _dir = dir;
+    Map<String, dynamic> manifest = {};
     try {
       final decoded = jsonDecode(
         await File('${dir.path}/index.json').readAsString(),
       );
-      _index = decoded is Map<String, dynamic> ? decoded : {};
-    } on Object {
-      _index = {};
+      if (decoded is Map<String, dynamic>) manifest = decoded;
+    } on FileSystemException {
+      // The first use or storage cleanup can leave an empty directory.
+    } on FormatException {
+      // Rebuild the cache if a previous index is unreadable.
     }
+    final entries = <String, dynamic>{};
+    await for (final file in dir.list(followLinks: false)) {
+      if (file is! File) continue;
+      final name = file.uri.pathSegments.last;
+      if (name == 'index.json.tmp' ||
+          (name.endsWith('.tmp') &&
+              _imageFile.hasMatch(name.substring(0, name.length - 4)))) {
+        await file.delete();
+      } else if (_imageFile.hasMatch(name)) {
+        final entry = manifest[name];
+        if (entry is Map<String, dynamic> &&
+            entry['used'] is int &&
+            entry['expires'] is int &&
+            entry['size'] == await file.length()) {
+          entries[name] = entry;
+        } else {
+          await file.delete();
+        }
+      }
+    }
+    _index = entries;
+    await _trim();
   }
 
   String _key(Uri uri) =>
       sha256.convert(utf8.encode(uri.toString())).toString();
   File _file(String key) => File('${_dir!.path}/$key');
-  Future<void> _save() =>
-      File('${_dir!.path}/index.json')
-          .writeAsString(jsonEncode(_index))
-          .then((_) {});
+  Future<void> _save() async {
+    final indexPath = '${_dir!.path}/index.json';
+    final temp = File('$indexPath.tmp');
+    await temp.writeAsString(jsonEncode(_index), flush: true);
+    await temp.rename(indexPath);
+  }
 
   Future<Uint8List> get(Uri uri) => _inFlight.putIfAbsent(uri, () {
     final future = _load(uri);
@@ -116,7 +144,22 @@ class PhotoCache {
         headers['if-modified-since'] = modified;
       }
     }
-    final response = await _client.get(uri, headers: headers).timeout(timeout);
+    final abort = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      uri,
+      abortTrigger: abort.future,
+    )..headers.addAll(headers);
+    final response = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(
+          timeout,
+          onTimeout: () {
+            abort.complete();
+            throw TimeoutException('Image request timed out', timeout);
+          },
+        );
     if (response.statusCode == 304 && cached != null) {
       await _store(key, cached!, response.headers, previous: metadata);
       return cached!;
@@ -174,7 +217,10 @@ class PhotoCache {
           // Heuristic freshness for servers that omit explicit cache headers.
           expires = now.add(const Duration(days: 7));
         }
-        await _file(key).writeAsBytes(bytes, flush: true);
+        final destination = _file(key).path;
+        final temp = File('$destination.tmp');
+        await temp.writeAsBytes(bytes, flush: true);
+        await temp.rename(destination);
         _index![key] = {
           'size': bytes.length,
           'used': _touch(),
@@ -186,26 +232,33 @@ class PhotoCache {
               case final String modified)
             'modified': modified,
         };
-        var total = _index!.values.fold<int>(
-          0,
-          (sum, item) => sum + ((item as Map)['size'] as int? ?? 0),
-        );
-        final ordered = _index!.entries.toList()
-          ..sort(
-            (a, b) => ((a.value as Map)['used'] as int).compareTo(
-              (b.value as Map)['used'] as int,
-            ),
-          );
-        for (final entry in ordered) {
-          if (_index!.length <= maxEntries && total <= maxBytes) break;
-          total -= (entry.value as Map)['size'] as int? ?? 0;
-          _index!.remove(entry.key);
-          if (await _file(entry.key).exists()) await _file(entry.key).delete();
-        }
+        await _trim();
         await _save();
       });
     } on Object {
       // Cache write failures must not prevent displaying downloaded bytes.
+    }
+  }
+
+  Future<void> _trim() async {
+    final entries = _index!;
+    var total = entries.values.fold<int>(
+      0,
+      (sum, item) => sum + ((item as Map)['size'] as int),
+    );
+    if (entries.length <= maxEntries && total <= maxBytes) return;
+    final oldestFirst = entries.entries.toList()
+      ..sort(
+        (a, b) => ((a.value as Map)['used'] as int).compareTo(
+          (b.value as Map)['used'] as int,
+        ),
+      );
+    for (final entry in oldestFirst) {
+      if (entries.length <= maxEntries && total <= maxBytes) break;
+      final file = _file(entry.key);
+      if (await file.exists()) await file.delete();
+      total -= (entry.value as Map)['size'] as int;
+      entries.remove(entry.key);
     }
   }
 

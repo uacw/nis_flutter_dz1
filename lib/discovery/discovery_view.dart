@@ -8,8 +8,6 @@ import '../ui/cat_photo.dart';
 import '../ui/load_status.dart';
 import 'discovery_model.dart';
 
-typedef CatImageBuilder = ImageProvider<Object> Function(Uri uri);
-
 class DiscoveryView extends StatefulWidget {
   const DiscoveryView({
     super.key,
