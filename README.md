@@ -27,7 +27,15 @@
 
 ## Скриншоты и видео
 
-Для сдачи нужны четыре кадра версии 1.0.0: лента, каталог пород, «О породе» и состояние ошибки с повтором.
+Скриншоты версии 1.0.0 на Android 16. По нажатию открывается оригинал.
+
+| Лента | Каталог пород | Ошибка фото |
+| --- | --- | --- |
+| <a href="docs/screenshots/feed.png"><img src="docs/screenshots/feed.png" width="144" alt="Лента с котом и счётчиком лайков"></a> | <a href="docs/screenshots/catalog.png"><img src="docs/screenshots/catalog.png" width="144" alt="Каталог пород с переключателями сортировки"></a> | <a href="docs/screenshots/photo-error.png"><img src="docs/screenshots/photo-error.png" width="144" alt="Ошибка загрузки фото с иконкой повтора"></a> |
+
+| Галерея породы | Следующий кадр |
+| --- | --- |
+| <a href="docs/screenshots/breed.png"><img src="docs/screenshots/breed.png" width="144" alt="Британская короткошёрстная, первый кадр галереи"></a> | <a href="docs/screenshots/gallery-next.png"><img src="docs/screenshots/gallery-next.png" width="144" alt="Та же порода после перелистывания, со стрелками в обе стороны"></a> |
 
 ## APK
 
