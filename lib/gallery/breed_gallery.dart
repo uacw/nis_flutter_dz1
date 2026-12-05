@@ -13,10 +13,12 @@ class BreedGallery extends StatefulWidget {
     required this.breed,
     required this.repository,
     required this.imageFor,
+    this.initialPhoto,
   });
   final Breed breed;
   final CatRepository repository;
   final CatImageBuilder imageFor;
+  final BreedPhoto? initialPhoto;
 
   @override
   State<BreedGallery> createState() => _BreedGalleryState();
@@ -29,7 +31,11 @@ class _BreedGalleryState extends State<BreedGallery> {
   @override
   void initState() {
     super.initState();
-    _model = GalleryModel(widget.breed, widget.repository);
+    _model = GalleryModel(
+      widget.breed,
+      widget.repository,
+      initialPhoto: widget.initialPhoto,
+    );
   }
 
   @override
@@ -63,10 +69,9 @@ class _BreedGalleryState extends State<BreedGallery> {
     listenable: _model,
     builder: (context, _) {
       final photos = _model.photos;
-      return SizedBox(
+      return AspectRatio(
         key: const ValueKey('breed_gallery'),
-        height: 260,
-        width: double.infinity,
+        aspectRatio: 1,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: ColoredBox(
@@ -75,7 +80,7 @@ class _BreedGalleryState extends State<BreedGallery> {
               fit: StackFit.expand,
               children: [
                 if (photos.isEmpty)
-                  _GalleryStatus(model: _model)
+                  _EmptyGalleryStatus(model: _model)
                 else ...[
                   PageView.builder(
                     key: const ValueKey('gallery_pages'),
@@ -89,7 +94,7 @@ class _BreedGalleryState extends State<BreedGallery> {
                       child: CatPhoto(
                         key: ValueKey(photos[index].url),
                         provider: widget.imageFor(photos[index].url),
-                        fit: BoxFit.contain,
+                        fit: BoxFit.cover,
                         placeholder:
                             widget.breed.image == photos[index].url ||
                                 widget.breed.referenceImageId ==
@@ -109,20 +114,19 @@ class _BreedGalleryState extends State<BreedGallery> {
                         icon: const Icon(Icons.chevron_left),
                       ),
                     ),
-                  if (_model.index < photos.length - 1)
+                  if (_model.index < photos.length - 1 ||
+                      _model.loading ||
+                      _model.failure != null)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: IconButton.filledTonal(
-                        key: const ValueKey('gallery_next'),
-                        tooltip: 'Следующее фото',
-                        onPressed: () => _move(_model.index + 1),
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ),
-                  if (_model.failure != null || _model.loading)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: _GalleryStatus(model: _model, compact: true),
+                      child: _model.index < photos.length - 1
+                          ? IconButton.filledTonal(
+                              key: const ValueKey('gallery_next'),
+                              tooltip: 'Следующее фото',
+                              onPressed: () => _move(_model.index + 1),
+                              icon: const Icon(Icons.chevron_right),
+                            )
+                          : _GalleryPageStatus(model: _model),
                     ),
                 ],
               ],
@@ -134,37 +138,64 @@ class _BreedGalleryState extends State<BreedGallery> {
   );
 }
 
-class _GalleryStatus extends StatelessWidget {
-  const _GalleryStatus({required this.model, this.compact = false});
+class _EmptyGalleryStatus extends StatelessWidget {
+  const _EmptyGalleryStatus({required this.model});
   final GalleryModel model;
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    if (model.loading) {
-      final progress = SizedBox.square(
-        dimension: compact ? 22 : 36,
-        child: const CircularProgressIndicator(),
+    if (model.loading || (model.resolvingReference && model.failure == null)) {
+      return const Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: 'Загружаем список фото',
+        ),
       );
-      return compact ? progress : Center(child: progress);
     }
     if (model.failure case final failure?) {
-      final message = Material(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(failure.message, textAlign: TextAlign.center),
-            TextButton(
-              onPressed: model.loadNext,
-              child: const Text('Повторить'),
-            ),
+            _GalleryPageStatus(model: model),
           ],
         ),
       );
-      return compact ? message : Center(child: message);
     }
-    return const Center(child: Text('Фото недоступны'));
+    return const Center(child: Text('В каталоге нет фото'));
+  }
+}
+
+class _GalleryPageStatus extends StatelessWidget {
+  const _GalleryPageStatus({required this.model});
+  final GalleryModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    if (model.loading) {
+      final colors = Theme.of(context).colorScheme;
+      return SizedBox.square(
+        dimension: 48,
+        child: Center(
+          child: CircleAvatar(
+            backgroundColor: colors.secondaryContainer,
+            foregroundColor: colors.onSecondaryContainer,
+            child: const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                semanticsLabel: 'Загружаем ещё фото',
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return IconButton.filledTonal(
+      tooltip: 'Повторить загрузку списка фото',
+      onPressed: model.loadNext,
+      icon: const Icon(Icons.refresh),
+    );
   }
 }
 
@@ -228,10 +259,11 @@ class _FullscreenGalleryState extends State<_FullscreenGallery> {
                         ),
                       ),
                 ),
-                if (widget.model.failure != null || widget.model.loading)
+                if (widget.model.index == photos.length - 1 &&
+                    (widget.model.failure != null || widget.model.loading))
                   Align(
                     alignment: Alignment.bottomCenter,
-                    child: _GalleryStatus(model: widget.model, compact: true),
+                    child: _GalleryPageStatus(model: widget.model),
                   ),
               ],
             );

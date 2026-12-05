@@ -67,46 +67,32 @@ class _CatalogViewState extends State<CatalogView> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Semantics(
-                  label: 'Сортировка пород',
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final order in BreedOrder.values)
-                        ChoiceChip(
-                          label: Text(order.label),
-                          selected: model.order == order,
-                          showCheckmark: false,
-                          onSelected: (_) => model.sort(order),
-                        ),
-                    ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: _SortStatus(model: model),
+                    ),
                   ),
-                ),
+                  Semantics(
+                    label: 'Сортировка пород',
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        for (final order in BreedOrder.values)
+                          ChoiceChip(
+                            label: Text(order.label),
+                            selected: model.order == order,
+                            showCheckmark: false,
+                            onSelected: (_) => model.sort(order),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            if (model.pendingOrder case final target?)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    if (model.sorting)
-                      Semantics(
-                        liveRegion: true,
-                        child: Text('Загружаем ${target.label}…'),
-                      )
-                    else if (model.sortFailure case final error?) ...[
-                      Flexible(child: Text(error.message)),
-                      TextButton(
-                        onPressed: () => model.sort(target),
-                        child: const Text('Повторить'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
             Expanded(
               child: CustomScrollView(
                 controller: _scroll,
@@ -168,6 +154,57 @@ class _CatalogViewState extends State<CatalogView> {
   }
 }
 
+class _SortStatus extends StatelessWidget {
+  const _SortStatus({required this.model});
+
+  final CatalogModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = model.pendingOrder;
+    if (target == null) return const SizedBox.shrink();
+    if (model.sorting) {
+      return Semantics(
+        liveRegion: true,
+        label: 'Загружаем ${target.label}',
+        excludeSemantics: true,
+        child: Row(
+          spacing: 8,
+          children: [
+            const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            Flexible(child: Text(target.label, maxLines: 1)),
+          ],
+        ),
+      );
+    }
+    if (model.sortFailure case final failure?) {
+      return Row(
+        children: [
+          Flexible(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                failure == CatFailure.timeout ? 'Таймаут' : 'Сбой',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Повторить сортировку ${target.label}',
+            onPressed: () => model.sort(target),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
 class _BreedTile extends StatefulWidget {
   const _BreedTile({
     super.key,
@@ -195,6 +232,7 @@ class _BreedTileState extends State<_BreedTile> {
       future: _photo,
       builder: (context, snapshot) {
         final uri = snapshot.data;
+        final referenceId = breed.referenceImageId;
         const placeholder = Center(
           child: Icon(Icons.image_not_supported_outlined),
         );
@@ -208,6 +246,9 @@ class _BreedTileState extends State<_BreedTile> {
                   breed: breed,
                   repository: widget.model.repository,
                   imageFor: widget.imageFor,
+                  initialPhoto: uri != null && referenceId != null
+                      ? BreedPhoto(id: referenceId, url: uri)
+                      : null,
                 ),
               ),
             ),

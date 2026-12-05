@@ -227,8 +227,12 @@ class _DiscoveryViewState extends State<DiscoveryView>
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            BreedDetails(breed: cat.breed, photo: widget.imageFor(cat.photo)),
+        builder: (_) => BreedDetails(
+          breed: cat.breed,
+          repository: widget.model.repository,
+          imageFor: widget.imageFor,
+          initialPhoto: BreedPhoto(id: cat.id, url: cat.photo),
+        ),
       ),
     );
   }

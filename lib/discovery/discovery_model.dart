@@ -38,6 +38,7 @@ class DiscoveryModel extends ChangeNotifier {
   int get likes => _likes;
   int get presentation => _presentation;
   PhotoPhase get photoPhase => _photoPhase;
+  CatRepository get repository => _repository;
 
   Future<void> load() async {
     if (_disposed ||

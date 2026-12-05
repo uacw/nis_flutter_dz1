@@ -25,6 +25,37 @@ Map<String, String> photo(int id) => {
 Future<void> flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('keeps the exact discovery seed when the breed page overlaps', () async {
+    final response = Completer<http.Response>();
+    final initial = BreedPhoto(
+      id: '0',
+      url: Uri.https('images.example', '/original.png'),
+    );
+    final model = GalleryModel(
+      const Breed(id: 'breed', name: 'Breed'),
+      CatRepository(
+        apiWith((request) {
+          expect(request.url.queryParameters['breed_ids'], 'breed');
+          return response.future;
+        }),
+      ),
+      initialPhoto: initial,
+    );
+    addTearDown(model.dispose);
+    expect(model.photos.single, same(initial));
+    response.complete(
+      page([
+        photo(0),
+        {'id': 'other', 'url': initial.url.toString()},
+        photo(1),
+      ]),
+    );
+    await flush();
+    expect(model.index, 0);
+    expect(model.photos.first, same(initial));
+    expect(model.photos.map((photo) => photo.id), ['0', '1']);
+  });
+
   test(
     'lazy gallery pagination retries same page and deduplicates IDs and URLs',
     () async {

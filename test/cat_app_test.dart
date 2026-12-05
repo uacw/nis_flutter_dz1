@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -8,10 +7,11 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nis_flutter_dz1/data/cat.dart';
 import 'package:nis_flutter_dz1/data/cat_api.dart';
+import 'package:nis_flutter_dz1/data/cat_repository.dart';
 import 'package:nis_flutter_dz1/main.dart';
 import 'package:nis_flutter_dz1/ui/breed_details.dart';
 
-import 'cat_data_test.dart' show catJson, jsonResponse;
+import 'cat_data_test.dart' show apiWith, catJson, jsonResponse;
 
 Finder element(String id) => find.byKey(ValueKey(id));
 
@@ -42,8 +42,13 @@ Future<http.Response> defaultResponse(http.Request request) async {
         'life_span': '12–15',
         'temperament': 'Спокойный',
         'affection_level': 5,
+        'reference_image_id': 'catalog-photo',
+        'image': {'url': 'https://images.example/catalog.png'},
       },
     ]);
+  }
+  if (request.url.queryParameters.containsKey('breed_ids')) {
+    return jsonResponse([]);
   }
   return jsonResponse([
     for (var i = 1; i <= 8; i++) catJson('$i', name: 'Порода $i'),
@@ -130,6 +135,7 @@ void main() {
   testWidgets('details, Back, catalog and theme preserve the session', (
     tester,
   ) async {
+    final galleryBreeds = <String>[];
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
@@ -137,7 +143,16 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-    await tester.pumpWidget(app());
+    await tester.pumpWidget(
+      app(
+        response: (request) {
+          if (request.url.queryParameters['breed_ids'] case final breedId?) {
+            galleryBreeds.add(breedId);
+          }
+          return defaultResponse(request);
+        },
+      ),
+    );
     await tester.runAsync(
       () => precacheImage(pixel, tester.element(find.byType(Scaffold).first)),
     );
@@ -147,8 +162,13 @@ void main() {
     await tester.tap(element('cat_card'));
     await tester.pumpAndSettle();
     expect(find.text('Порода 2'), findsOneWidget);
+    expect(element('breed_gallery'), findsOneWidget);
     expect(
-      find.byWidgetPredicate((w) => w is Image && w.image == pixel),
+      tester.widget<BreedDetails>(find.byType(BreedDetails)).initialPhoto!.id,
+      '2',
+    );
+    expect(
+      find.byKey(ValueKey(Uri.parse('https://images.example/2.png'))),
       findsOneWidget,
     );
     await tester.pageBack();
@@ -157,6 +177,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Порода из каталога'));
     await tester.pumpAndSettle();
+    expect(element('breed_gallery'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey(Uri.parse('https://images.example/catalog.png'))),
+      findsOneWidget,
+    );
+    expect(galleryBreeds, ['breed-2', 'catalog']);
     expect(find.text('Описание породы'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('5 из 5'),
@@ -185,37 +211,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('details preserve wide, square and tall photo proportions', (
+  testWidgets('details format valid lifespans and omit malformed values', (
     tester,
   ) async {
-    for (final (width, height) in [(800, 450), (520, 520), (420, 900)]) {
-      final provider = await tester.runAsync(() async {
-        final recorder = ui.PictureRecorder();
-        Canvas(recorder).drawColor(const Color(0xffa45034), BlendMode.src);
-        final picture = recorder.endRecording();
-        final image = await picture.toImage(width, height);
-        final data = await image.toByteData(format: ui.ImageByteFormat.png);
-        image.dispose();
-        picture.dispose();
-        return MemoryImage(data!.buffer.asUint8List());
-      });
-
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = CatRepository(apiWith((_) async => jsonResponse([])));
+    for (final (value, expected) in [
+      (1, '1 год'),
+      ('2', '2 года'),
+      ('5', '5 лет'),
+      ('11', '11 лет'),
+      ('12', '12 лет'),
+      ('13', '13 лет'),
+      ('14', '14 лет'),
+      ('21', '21 год'),
+      ('10 - 15', '10–15 лет'),
+      ('21–22', '21–22 года'),
+      ('', null),
+      ('unknown', null),
+      ('0', null),
+      ('0–10', null),
+      ('15–10', null),
+    ]) {
       await tester.pumpWidget(
         MaterialApp(
           home: BreedDetails(
-            breed: const Breed(id: 'cat', name: 'Breed'),
-            photo: provider!,
+            breed: Breed.parse({
+              'id': 'cat',
+              'name': 'Breed',
+              'life_span': value,
+            })!,
+            repository: repository,
           ),
         ),
       );
-      await tester.runAsync(
-        () =>
-            precacheImage(provider, tester.element(find.byType(BreedDetails))),
-      );
       await tester.pumpAndSettle();
-      final shown = tester.getSize(find.byType(Image));
-      expect(shown.aspectRatio, closeTo(width / height, .01));
-      expect(shown.height, lessThanOrEqualTo(330));
+      if (expected == null) {
+        expect(find.text('Продолжительность жизни'), findsNothing);
+      } else {
+        expect(find.text(expected), findsOneWidget);
+      }
     }
   });
 

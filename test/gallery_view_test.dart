@@ -16,12 +16,13 @@ import 'package:nis_flutter_dz1/ui/cat_photo.dart';
 import 'cat_app_test.dart' show pixel;
 import 'cat_data_test.dart' show apiWith;
 
-http.Response images(int count) => http.Response(
+http.Response images(int count, {int start = 0, int? total}) => http.Response(
   jsonEncode([
-    for (var i = 0; i < count; i++)
+    for (var i = start; i < start + count; i++)
       {'id': '$i', 'url': 'https://images.example/$i.jpg'},
   ]),
   200,
+  headers: {if (total != null) 'pagination-count': '$total'},
 );
 
 Future<void> warm(WidgetTester tester) async => tester.runAsync(
@@ -98,6 +99,10 @@ void main() {
   testWidgets(
     'gallery keeps its area on early open and shows one photo without arrows',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 720);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final page = Completer<http.Response>();
       final repository = CatRepository(apiWith((_) => page.future));
       await tester.pumpWidget(
@@ -195,22 +200,215 @@ void main() {
     expect(page.controller!.page, 2);
   });
 
-  testWidgets('empty gallery reports unavailable photos', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BreedGallery(
-            breed: const Breed(id: 'b', name: 'Breed'),
-            repository: CatRepository(apiWith((_) async => images(0))),
-            imageFor: (_) => pixel,
+  testWidgets(
+    'empty gallery waits for the reference and retries page failure',
+    (tester) async {
+      final reference = Completer<http.Response>();
+      var pages = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BreedGallery(
+              breed: const Breed(
+                id: 'b',
+                name: 'Breed',
+                referenceImageId: 'ref',
+              ),
+              repository: CatRepository(
+                apiWith((request) async {
+                  if (request.url.path.endsWith('/images/ref')) {
+                    return reference.future;
+                  }
+                  expect(request.url.queryParameters['page'], '0');
+                  return ++pages == 1 ? http.Response('', 503) : images(0);
+                }),
+              ),
+              imageFor: (_) => pixel,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Фото недоступны'), findsOneWidget);
-    expect(find.byKey(const ValueKey('gallery_next')), findsNothing);
-  });
+      );
+      await tester.pumpAndSettle();
+      final gallery = find.byKey(const ValueKey('breed_gallery'));
+      final retry = find.byTooltip('Повторить загрузку списка фото');
+      final empty = find.text('В каталоге нет фото');
+      expect(tester.getCenter(retry).dx, tester.getCenter(gallery).dx);
+      expect(empty, findsNothing);
+      await tester.tap(retry);
+      await tester.pump();
+      expect(find.bySemanticsLabel('Загружаем список фото'), findsOneWidget);
+      expect(empty, findsNothing);
+      reference.complete(http.Response('', 404));
+      await tester.pumpAndSettle();
+      expect(empty, findsOneWidget);
+      expect(retry, findsNothing);
+      expect(find.byKey(const ValueKey('gallery_next')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'paging progress and retry yield the right slot to a ready neighbor',
+    (tester) async {
+      final first = Completer<http.Response>();
+      final second = Completer<http.Response>();
+      final retry = Completer<http.Response>();
+      final calls = <String>[];
+      final seedUrl = Uri.https('images.example', '/seed.jpg');
+      final seedImage = PendingImage();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BreedGallery(
+              breed: const Breed(id: 'b', name: 'Breed'),
+              repository: CatRepository(
+                apiWith((request) {
+                  calls.add(request.url.queryParameters['page']!);
+                  return [first, second, retry][calls.length - 1].future;
+                }),
+              ),
+              initialPhoto: BreedPhoto(id: 'seed', url: seedUrl),
+              imageFor: (uri) => uri == seedUrl ? seedImage : pixel,
+            ),
+          ),
+        ),
+      );
+      await warm(tester);
+      await tester.pump();
+      final gallery = find.byKey(const ValueKey('breed_gallery'));
+      final progress = find.bySemanticsLabel('Загружаем ещё фото');
+      final frameProgress = find.bySemanticsLabel('Загружаем фото');
+      final next = find.byTooltip('Следующее фото');
+      final retryButton = find.byTooltip('Повторить загрузку списка фото');
+      expect(progress, findsOneWidget);
+      expect(frameProgress, findsOneWidget);
+      expect(tester.getCenter(frameProgress), tester.getCenter(gallery));
+      final rightSlot = tester.getCenter(progress);
+      expect(rightSlot.dx, greaterThan(tester.getCenter(gallery).dx));
+      expect(rightSlot.dy, tester.getCenter(gallery).dy);
+
+      first.complete(images(3, total: 21));
+      await tester.pump();
+      expect(tester.getCenter(next), rightSlot);
+      expect(progress, findsNothing);
+
+      Future<void> advance() async {
+        await tester.tap(next);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 225));
+        await tester.pump();
+      }
+
+      await advance();
+      expect(calls, ['0', '1']);
+      expect(next.hitTestable(), findsOneWidget);
+      expect(progress, findsNothing);
+      await advance();
+      await advance();
+      expect(tester.getCenter(progress), rightSlot);
+      second.complete(http.Response('', 503));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(retryButton), rightSlot);
+      expect(find.byTooltip('Повторить загрузку фото'), findsNothing);
+      await tester.tap(retryButton);
+      await tester.pump();
+      expect(calls, ['0', '1', '1']);
+      expect(tester.getCenter(progress), rightSlot);
+      retry.complete(images(1, start: 3, total: 21));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(next), rightSlot);
+      await advance();
+      expect(next, findsNothing);
+      expect(progress, findsNothing);
+      expect(retryButton, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'preview crops four aspect ratios and fullscreen fits the frame',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 720);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final sources = await tester.runAsync(() async {
+        final images = <MemoryImage>[];
+        for (final (width, height) in [
+          (160, 90),
+          (120, 90),
+          (90, 90),
+          (90, 160),
+        ]) {
+          final recorder = ui.PictureRecorder();
+          Canvas(recorder).drawColor(const Color(0xffa45034), BlendMode.src);
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(width, height);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          image.dispose();
+          picture.dispose();
+          images.add(MemoryImage(data!.buffer.asUint8List()));
+        }
+        return images;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BreedDetails(
+            breed: const Breed(
+              id: 'b',
+              name: 'Breed',
+              description: 'Description',
+            ),
+            repository: CatRepository(apiWith((_) async => images(4))),
+            imageFor: (uri) =>
+                sources![int.parse(uri.pathSegments.single.split('.').first)],
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        for (final source in sources!) {
+          await precacheImage(
+            source,
+            tester.element(find.byType(BreedDetails)),
+          );
+        }
+      });
+      await tester.pumpAndSettle();
+      final gallery = find.byKey(const ValueKey('breed_gallery'));
+      final description = find.text('Description');
+      final descriptionPosition = tester.getTopLeft(description);
+      final size = tester.getSize(gallery);
+      expect(size.width, size.height);
+      final next = find.byTooltip('Следующее фото');
+      for (final (index, source) in sources!.indexed) {
+        final visibleImage = find.byWidgetPredicate(
+          (widget) => widget is Image && widget.image == source,
+        );
+        final image = tester.widget<Image>(visibleImage);
+        expect(image.fit, BoxFit.cover);
+        expect(image.alignment, Alignment.center);
+        expect(tester.getSize(visibleImage), size);
+        expect(tester.getTopLeft(description), descriptionPosition);
+        if (index < sources.length - 1) {
+          await tester.tap(next);
+          await tester.pumpAndSettle();
+        }
+      }
+      await tester.tapAt(tester.getCenter(gallery));
+      await tester.pumpAndSettle();
+      final current = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.image == sources.last,
+      );
+      expect(tester.widget<Image>(current).fit, BoxFit.contain);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(720, 360);
+      await tester.pumpAndSettle();
+      final rotated = tester.getRect(gallery);
+      expect(rotated.width, rotated.height);
+      expect(rotated.bottom, lessThanOrEqualTo(360));
+      expect(find.byTooltip('Предыдущее фото').hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'fullscreen retries the selected photo and loads only neighbors',
@@ -240,6 +438,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(requested.keys.map((uri) => uri.path), ['/0.jpg', '/1.jpg']);
+      expect(find.byTooltip('Повторить загрузку фото'), findsOneWidget);
+      expect(find.byTooltip('Повторить загрузку списка фото'), findsNothing);
       final gallery = find.byKey(const ValueKey('breed_gallery'));
       await tester.tapAt(tester.getTopLeft(gallery) + const Offset(60, 35));
       await tester.pumpAndSettle();

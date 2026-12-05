@@ -7,10 +7,11 @@ import '../data/cat_api.dart';
 import '../data/cat_repository.dart';
 
 class GalleryModel extends ChangeNotifier {
-  GalleryModel(this.breed, this._repository) {
+  GalleryModel(this.breed, this._repository, {BreedPhoto? initialPhoto}) {
+    if (initialPhoto != null) _photos.add(initialPhoto);
     final image = breed.image;
     if (image != null) {
-      _photos.add(BreedPhoto(id: breed.referenceImageId ?? '', url: image));
+      _addReference(breed.referenceImageId ?? '', image);
     }
     unawaited(_reference());
     unawaited(loadNext());
@@ -23,6 +24,7 @@ class GalleryModel extends ChangeNotifier {
   int _index = 0;
   bool _hasMore = true;
   bool _loading = false;
+  bool _resolvingReference = false;
   bool _disposed = false;
   CatFailure? _failure;
 
@@ -30,18 +32,25 @@ class GalleryModel extends ChangeNotifier {
   int get index => _index;
   bool get hasMore => _hasMore;
   bool get loading => _loading;
+  bool get resolvingReference => _resolvingReference;
   CatFailure? get failure => _failure;
 
   Future<void> _reference() async {
-    if (breed.image != null || breed.referenceImageId == null) return;
-    final uri = await _repository.breedImage(breed);
-    if (_disposed || uri == null) return;
-    if (!_photos.any(
-      (photo) => photo.url == uri || photo.id == breed.referenceImageId,
-    )) {
-      _photos.add(BreedPhoto(id: breed.referenceImageId!, url: uri));
-      notifyListeners();
+    final id = breed.referenceImageId;
+    if (breed.image != null || id == null || _photos.any((p) => p.id == id)) {
+      return;
     }
+    _resolvingReference = true;
+    final uri = await _repository.breedImage(breed);
+    if (_disposed) return;
+    _resolvingReference = false;
+    if (uri != null) _addReference(id, uri);
+    notifyListeners();
+  }
+
+  void _addReference(String id, Uri uri) {
+    if (_photos.any((photo) => photo.url == uri || photo.id == id)) return;
+    _photos.add(BreedPhoto(id: id, url: uri));
   }
 
   void select(int index) {

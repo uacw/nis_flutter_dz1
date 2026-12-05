@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:nis_flutter_dz1/data/cat.dart';
 import 'package:nis_flutter_dz1/data/cat_api.dart';
 import 'package:nis_flutter_dz1/data/cat_repository.dart';
 
@@ -26,6 +27,41 @@ CatApi apiWith(Future<http.Response> Function(http.Request) handler) => CatApi(
 );
 
 void main() {
+  test('only strips a complete shifted CSV tail after the description', () {
+    const fixtures = {
+      'Caracat': '16-22,41-56,14-20,36-51,20-30,9.1-13.6,15-25,6.8-11.3,15-20',
+      'Kellas Cat': '14-18,36-46,12-16,30-41,8-15,3.6-6.8,6-12,2.7-5.4,Unknown',
+    };
+    for (final MapEntry(key: name, value: tail) in fixtures.entries) {
+      final record = {
+        'id': 'breed',
+        'name': name,
+        'description': 'The breed weighs 9.1 kg.,$tail',
+        'origin': 'Europe',
+        'life_span': '1',
+        'temperament': 'Brush 1 or 2 times per week.',
+        'affection_level': 4,
+      };
+      final breed = Breed.parse(record)!;
+      expect(breed.description, 'The breed weighs 9.1 kg.');
+      expect(breed.lifeSpan, isNull);
+      expect(breed.temperament, isNull);
+      expect(breed.origin, 'Europe');
+      expect(breed.affection, 4);
+
+      for (final description in [
+        'The breed weighs 9.1 kg and was documented in 1984.',
+        'The breed weighs 9.1 kg. 3-4,9-12',
+        'Known numeric ranges for this breed are $tail',
+      ]) {
+        final ordinary = Breed.parse({...record, 'description': description})!;
+        expect(ordinary.description, description);
+        expect(ordinary.lifeSpan, (min: 1, max: null));
+        expect(ordinary.temperament, record['temperament']);
+      }
+    }
+  });
+
   test('preserves prefix and parses partial and valid cats', () async {
     final api = apiWith((request) async {
       expect(request.url.path, '/v1/images/search');
