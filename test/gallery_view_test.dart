@@ -50,6 +50,20 @@ class RetryImage extends ImageProvider<RetryImage> {
   }
 }
 
+class PendingImage extends ImageProvider<PendingImage> {
+  final _frame = Completer<ImageInfo>();
+
+  @override
+  Future<PendingImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    PendingImage key,
+    ImageDecoderCallback decode,
+  ) => OneFrameImageStreamCompleter(_frame.future);
+}
+
 void main() {
   test('production photo sizes wrap the original provider once', () {
     final uri = Uri.https('images.example', '/reference.jpg');
@@ -62,6 +76,23 @@ void main() {
       expect(resized.imageProvider, CachedPhotoImage(uri));
       expect(resized.policy, ResizeImagePolicy.fit);
     }
+  });
+
+  testWidgets('gallery keeps showing progress while the thumbnail is pending', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CatPhoto(
+            provider: PendingImage(),
+            placeholder: PendingImage(),
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+    );
+    expect(find.bySemanticsLabel('Загружаем фото'), findsOneWidget);
   });
 
   testWidgets(

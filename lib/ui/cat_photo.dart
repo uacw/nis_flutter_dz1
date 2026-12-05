@@ -71,6 +71,9 @@ class CatPhoto extends StatefulWidget {
 }
 
 class _CatPhotoState extends State<CatPhoto> {
+  static const _loading = Center(
+    child: CircularProgressIndicator(semanticsLabel: 'Загружаем фото'),
+  );
   int _attempt = 0;
   bool _retrying = false;
   int _generation = 0;
@@ -123,7 +126,7 @@ class _CatPhotoState extends State<CatPhoto> {
   @override
   Widget build(BuildContext context) {
     if (widget.waiting || _retrying) {
-      return const Center(child: CircularProgressIndicator());
+      return _loading;
     }
     if (widget.failed) return _failure();
     return Image(
@@ -143,11 +146,12 @@ class _CatPhotoState extends State<CatPhoto> {
                   image: thumbnail,
                   fit: widget.fit,
                   excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) =>
-                      const Center(child: CircularProgressIndicator()),
+                  frameBuilder: (_, child, frame, _) =>
+                      frame == null ? _loading : child,
+                  errorBuilder: (_, _, _) => _loading,
                 )
               else
-                const Center(child: CircularProgressIndicator()),
+                _loading,
             AnimatedOpacity(
               opacity: frame == null ? 0 : 1,
               duration: const Duration(milliseconds: 180),
