@@ -133,3 +133,5 @@ APK 0.0.6 собран из `eea14fd` с кодом версии 6 и прежн
 Сборки из `637e5ed` командами `flutter build apk --release` и `flutter build apk --release --dart-define-from-file=config.json` прошли. Проверка APK подтвердила версию 1.0.0, код версии 7, подпись прежним сертификатом и включение учебного ключа в вариант с конфигом. SHA-256 APK для ручного прогона `34d8aff5787cc98350a9a8bc6e4b6f99c9b4e39ffb6c8b4bd298c9c7a3e12147`.
 
 GitHub вернул `401` при загрузке APK в Assets. Публичная копия размещена через Git LFS и сравнена со сборкой побайтово. [APK для прогона](https://media.githubusercontent.com/media/uacw/nis_flutter_dz1/f2e33515781983abe675e3f522c5aac9cd18405f/catotinder-1.0.0.apk)
+
+Автор проверил 1.0.0 на Android 16 и опубликовал релиз с APK в Assets. На коммите `7fec03f` повторили команду release-сборки из README. Сборка побайтово совпала со скачанным вложением. [APK в GitHub Release](https://github.com/uacw/nis_flutter_dz1/releases/download/v1.0.0/catotinder-1.0.0.apk)
