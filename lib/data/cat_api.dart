@@ -26,6 +26,17 @@ enum CatFailure implements Exception {
   };
 }
 
+enum BreedOrder {
+  ascending('ASC', 'A–Z'),
+  descending('DESC', 'Z–A');
+
+  const BreedOrder(this.parameter, this.label);
+  final String parameter;
+  final String label;
+}
+
+typedef BreedPage = ({List<Breed> breeds, bool hasMore});
+
 class CatApi {
   CatApi(
     this._client, {
@@ -43,19 +54,45 @@ class CatApi {
   final String _key;
   final Duration timeout;
 
-  Future<List<Cat>> cats() => _load(
-    'images/search',
-    Cat.parse,
-    query: {'has_breeds': '1', 'limit': '10', 'order': 'RANDOM'},
-  );
+  Future<List<Cat>> cats() async {
+    final data = await _get(
+      'images/search',
+      query: {'has_breeds': '1', 'limit': '10', 'order': 'RANDOM'},
+    );
+    if (data is! List) throw CatFailure.invalid;
+    final cats = data.map(Cat.parse).nonNulls.toList(growable: false);
+    if (cats.isNotEmpty) return cats;
 
-  Future<List<Breed>> breeds() => _load('breeds', Breed.parse);
+    final hasPhotosWithoutBreed = data.any(
+      (item) =>
+          item is Map &&
+          imageUrl(item['url']) != null &&
+          (item['breeds'] == null ||
+              (item['breeds'] is List && (item['breeds'] as List).isEmpty)),
+    );
+    if (hasPhotosWithoutBreed) await _get('breeds', query: {'limit': '1'});
+    throw CatFailure.empty;
+  }
 
-  Future<List<T>> _load<T extends Object>(
-    String path,
-    T? Function(Object?) parse, {
-    Map<String, String>? query,
-  }) async {
+  Future<BreedPage> breeds(int page, BreedOrder order) async {
+    const size = 20;
+    final data = await _get(
+      'breeds',
+      query: {'limit': '$size', 'page': '$page', 'order': order.parameter},
+    );
+    if (data is! List) throw CatFailure.invalid;
+    return (
+      breeds: data.map(Breed.parse).nonNulls.toList(growable: false),
+      hasMore: data.length == size,
+    );
+  }
+
+  Future<Uri?> breedImage(String id) async {
+    final data = await _get('images/${Uri.encodeComponent(id)}');
+    return data is Map ? imageUrl(data['url']) : null;
+  }
+
+  Future<Object?> _get(String path, {Map<String, String>? query}) async {
     final base = _base;
     if (base == null ||
         base.scheme != 'https' ||
@@ -98,16 +135,10 @@ class CatApi {
         throw CatFailure.request;
     }
 
-    final Object? decoded;
     try {
-      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
       throw CatFailure.invalid;
     }
-    if (decoded is! List) throw CatFailure.invalid;
-
-    final results = decoded.map<T?>(parse).nonNulls.toList(growable: false);
-    if (results.isEmpty) throw CatFailure.empty;
-    return results;
   }
 }

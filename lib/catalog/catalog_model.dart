@@ -8,26 +8,61 @@ class CatalogModel extends ChangeNotifier {
   CatalogModel(this._repository);
 
   final CatRepository _repository;
-  List<Breed>? _breeds;
+  List<Breed> _breeds = const [];
+  BreedOrder _order = BreedOrder.ascending;
   CatFailure? _failure;
+  int _page = 0;
+  int _generation = 0;
+  bool _hasMore = true;
   bool _loading = false;
   bool _disposed = false;
 
-  List<Breed>? get breeds => _breeds;
+  List<Breed> get breeds => _breeds;
+  BreedOrder get order => _order;
   CatFailure? get failure => _failure;
+  bool get loading => _loading;
+  bool get hasMore => _hasMore;
+
+  Future<Uri?> image(Breed breed) => _repository.breedImage(breed);
 
   Future<void> load() async {
-    if (_disposed || _loading || _breeds != null) return;
+    if (_page == 0 && _failure == null) await loadNext();
+  }
+
+  Future<void> sort(BreedOrder order) async {
+    if (_disposed || order == _order) return;
+    _generation++;
+    _order = order;
+    _breeds = const [];
+    _page = 0;
+    _loading = false;
+    _hasMore = true;
+    await loadNext();
+  }
+
+  Future<void> loadNext() async {
+    if (_disposed || _loading || !_hasMore) return;
+    final generation = _generation;
     _loading = true;
     _failure = null;
     notifyListeners();
     try {
-      _breeds = await _repository.breeds();
+      final result = await _repository.breeds(_page, _order);
+      if (_disposed || generation != _generation) return;
+      final ids = _breeds.map((breed) => breed.id).toSet();
+      final additions = result.breeds.where((breed) => ids.add(breed.id));
+      final updated = List<Breed>.unmodifiable([..._breeds, ...additions]);
+      if (updated.isEmpty) throw CatFailure.empty;
+      _breeds = updated;
+      _hasMore = result.hasMore;
+      _page++;
     } on CatFailure catch (failure) {
-      _failure = failure;
+      if (!_disposed && generation == _generation) _failure = failure;
     } finally {
-      _loading = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed && generation == _generation) {
+        _loading = false;
+        notifyListeners();
+      }
     }
   }
 

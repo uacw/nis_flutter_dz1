@@ -1,45 +1,209 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/cat.dart';
+import '../data/cat_api.dart';
 import '../ui/breed_details.dart';
 import '../ui/load_status.dart';
 import 'catalog_model.dart';
 
-class CatalogView extends StatelessWidget {
+class CatalogView extends StatefulWidget {
   const CatalogView({super.key, required this.model});
 
   final CatalogModel model;
 
   @override
+  State<CatalogView> createState() => _CatalogViewState();
+}
+
+class _CatalogViewState extends State<CatalogView> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_nearEnd);
+  }
+
+  void _nearEnd() {
+    final model = widget.model;
+    if (model.failure == null && _scroll.position.extentAfter < 320) {
+      model.loadNext();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final model = widget.model;
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
-        final breeds = model.breeds;
-        if (breeds == null) {
+        if (model.breeds.isEmpty) {
           return LoadStatus(
             failure: model.failure,
-            onRetry: model.load,
+            onRetry: model.loadNext,
             loadingLabel: 'Загружаем породы…',
           );
         }
-        return ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          itemCount: breeds.length,
-          separatorBuilder: (context, _) =>
-              const Divider(height: 1, indent: 58),
-          itemBuilder: (context, index) {
-            final breed = breeds[index];
-            return ListTile(
-              leading: const Icon(Icons.pets_outlined),
-              title: Text(breed.name),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => BreedDetails(breed: breed),
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Semantics(
+                  label: 'Сортировка пород',
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final order in BreedOrder.values)
+                        ChoiceChip(
+                          label: Text(order.label),
+                          selected: model.order == order,
+                          showCheckmark: false,
+                          onSelected: (_) {
+                            model.sort(order);
+                            if (_scroll.hasClients) _scroll.jumpTo(0);
+                          },
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
+            ),
+            Expanded(
+              child: CustomScrollView(
+                controller: _scroll,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    sliver: SliverGrid.builder(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        mainAxisExtent:
+                            145 + MediaQuery.textScalerOf(context).scale(25),
+                      ),
+                      itemCount: model.breeds.length,
+                      itemBuilder: (context, index) {
+                        final breed = model.breeds[index];
+                        return _BreedTile(
+                          key: ValueKey(breed.id),
+                          breed: breed,
+                          model: model,
+                        );
+                      },
+                    ),
+                  ),
+                  if (model.hasMore)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: model.loading
+                            ? const Center(child: CircularProgressIndicator())
+                            : Column(
+                                children: [
+                                  if (model.failure case final error?)
+                                    Text(
+                                      error.message,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  TextButton(
+                                    onPressed: model.loadNext,
+                                    child: Text(
+                                      model.failure == null
+                                          ? 'Загрузить ещё'
+                                          : 'Повторить',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _BreedTile extends StatefulWidget {
+  const _BreedTile({super.key, required this.breed, required this.model});
+
+  final Breed breed;
+  final CatalogModel model;
+
+  @override
+  State<_BreedTile> createState() => _BreedTileState();
+}
+
+class _BreedTileState extends State<_BreedTile> {
+  late final _photo = widget.model.image(widget.breed);
+
+  @override
+  Widget build(BuildContext context) {
+    final breed = widget.breed;
+    final theme = Theme.of(context);
+    return FutureBuilder<Uri?>(
+      future: _photo,
+      builder: (context, snapshot) {
+        final uri = snapshot.data;
+        const placeholder = Center(
+          child: Icon(Icons.image_not_supported_outlined),
+        );
+        return Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BreedDetails(
+                  breed: breed,
+                  photo: uri == null ? null : NetworkImage(uri.toString()),
+                ),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ColoredBox(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    child: uri == null
+                        ? placeholder
+                        : Image.network(
+                            uri.toString(),
+                            fit: BoxFit.cover,
+                            cacheWidth: 420,
+                            excludeFromSemantics: true,
+                            errorBuilder: (_, _, _) => placeholder,
+                          ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    breed.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );

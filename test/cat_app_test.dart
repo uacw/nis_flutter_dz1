@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nis_flutter_dz1/data/cat.dart';
 import 'package:nis_flutter_dz1/data/cat_api.dart';
 import 'package:nis_flutter_dz1/main.dart';
+import 'package:nis_flutter_dz1/ui/breed_details.dart';
 
 import 'cat_data_test.dart' show catJson, jsonResponse;
 
@@ -128,6 +131,9 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpWidget(app());
+    await tester.runAsync(
+      () => precacheImage(pixel, tester.element(find.byType(Scaffold).first)),
+    );
     await tester.pumpAndSettle();
     await tester.tap(element('like_button'));
     await tester.pumpAndSettle();
@@ -161,6 +167,40 @@ void main() {
     expect(find.text('Порода 2'), findsOneWidget);
     expect(find.text('Лайки: 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('details preserve wide, square and tall photo proportions', (
+    tester,
+  ) async {
+    for (final (width, height) in [(800, 450), (520, 520), (420, 900)]) {
+      final provider = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawColor(const Color(0xffa45034), BlendMode.src);
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(width, height);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        picture.dispose();
+        return MemoryImage(data!.buffer.asUint8List());
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BreedDetails(
+            breed: const Breed(id: 'cat', name: 'Breed'),
+            photo: provider!,
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () =>
+            precacheImage(provider, tester.element(find.byType(BreedDetails))),
+      );
+      await tester.pumpAndSettle();
+      final shown = tester.getSize(find.byType(Image));
+      expect(shown.aspectRatio, closeTo(width / height, .01));
+      expect(shown.height, lessThanOrEqualTo(330));
+    }
   });
 
   testWidgets('photo failure uses retry without repeating a like', (

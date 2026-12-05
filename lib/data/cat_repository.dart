@@ -13,7 +13,7 @@ class CatRepository {
   final Duration retryDelay;
   final _queue = Queue<Cat>();
   Future<void>? _refill;
-  Future<List<Breed>>? _catalog;
+  final _breedImages = <String, Future<Uri?>>{};
 
   int get available => _queue.length;
   Iterable<Cat> get upcoming => _queue.take(2);
@@ -42,20 +42,19 @@ class CatRepository {
     }
   }
 
-  Future<List<Breed>> breeds() => _catalog ??= _loadBreeds();
+  Future<BreedPage> breeds(int page, BreedOrder order) =>
+      _api.breeds(page, order);
 
-  Future<List<Breed>> _loadBreeds() async {
-    try {
-      final byId = {for (final breed in await _api.breeds()) breed.id: breed};
-      final breeds = byId.values.toList()
-        ..sort((a, b) {
-          final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-          return byName == 0 ? a.id.compareTo(b.id) : byName;
-        });
-      return List.unmodifiable(breeds);
-    } on CatFailure {
-      _catalog = null;
-      rethrow;
-    }
+  Future<Uri?> breedImage(Breed breed) async {
+    if (breed.image case final uri?) return uri;
+    final id = breed.referenceImageId;
+    if (id == null) return null;
+    return _breedImages.putIfAbsent(id, () async {
+      try {
+        return await _api.breedImage(id);
+      } on CatFailure {
+        return null;
+      }
+    });
   }
 }

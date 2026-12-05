@@ -7,6 +7,8 @@ class Breed {
     this.lifeSpan,
     this.temperament,
     this.affection,
+    this.image,
+    this.referenceImageId,
   });
 
   final String id;
@@ -16,6 +18,8 @@ class Breed {
   final String? lifeSpan;
   final String? temperament;
   final int? affection;
+  final Uri? image;
+  final String? referenceImageId;
 
   static Breed? parse(Object? value) {
     if (value is! Map<String, dynamic>) return null;
@@ -23,9 +27,12 @@ class Breed {
     final name = _text(value['name']);
     if (id == null || name == null) return null;
     final affection = value['affection_level'];
+    final image = value['image'];
     return Breed(
       id: id,
       name: name,
+      image: image is Map ? imageUrl(image['url']) : null,
+      referenceImageId: _text(value['reference_image_id']),
       description: _text(value['description']),
       origin: _text(value['origin']),
       lifeSpan: _text(value['life_span']),
@@ -47,13 +54,9 @@ class Cat {
   static Cat? parse(Object? value) {
     if (value is! Map<String, dynamic>) return null;
     final id = _text(value['id']);
-    final photo = Uri.tryParse(_text(value['url']) ?? '');
+    final photo = imageUrl(value['url']);
     final breeds = value['breeds'];
-    if (id == null ||
-        photo == null ||
-        photo.scheme != 'https' ||
-        photo.host.isEmpty ||
-        breeds is! List) {
+    if (id == null || photo == null || breeds is! List) {
       return null;
     }
 
@@ -69,4 +72,14 @@ String? _text(Object? value) {
   if (value is! String) return null;
   final text = value.trim();
   return text.isEmpty ? null : text;
+}
+
+Uri? imageUrl(Object? value) {
+  final uri = Uri.tryParse(_text(value) ?? '');
+  return uri != null &&
+          uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty
+      ? uri
+      : null;
 }

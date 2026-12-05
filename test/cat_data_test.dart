@@ -149,24 +149,50 @@ void main() {
     expect(repository.available, 2);
   });
 
-  test('catalog retries after failure and caches a sorted result', () async {
-    var requests = 0;
-    final repository = CatRepository(
-      apiWith((request) async {
+  test(
+    'catalog requests a server-sorted page and keeps optional fields',
+    () async {
+      final api = apiWith((request) async {
         expect(request.url.path, '/v1/breeds');
-        requests++;
-        if (requests == 1) return http.Response('', 503);
+        expect(request.url.queryParameters, {
+          'page': '1',
+          'limit': '20',
+          'order': 'DESC',
+        });
         return jsonResponse([
-          {'id': 'b', 'name': 'Birman', 'affection_level': 4},
+          {
+            'id': 'b',
+            'name': 'Birman',
+            'affection_level': 4,
+            'image': {'url': 'https://cdn.example/b.jpg'},
+          },
           {'id': 'a', 'name': 'Abyssinian', 'affection_level': null},
         ]);
-      }),
-    );
-    await expectLater(repository.breeds(), throwsA(CatFailure.unavailable));
-    final breeds = await repository.breeds();
-    expect(breeds.map((breed) => breed.name), ['Abyssinian', 'Birman']);
-    expect(breeds.last.affection, 4);
-    expect(await repository.breeds(), same(breeds));
-    expect(requests, 2);
-  });
+      });
+      final page = await api.breeds(1, BreedOrder.descending);
+      expect(page.breeds.map((breed) => breed.name), ['Birman', 'Abyssinian']);
+      expect(page.breeds.first.affection, 4);
+      expect(page.breeds.first.image, Uri.parse('https://cdn.example/b.jpg'));
+      expect(page.hasMore, isFalse);
+    },
+  );
+
+  test(
+    'images without breeds verifies authorization, valid key stays empty',
+    () async {
+      for (final status in [200, 403]) {
+        final api = apiWith((request) async {
+          if (request.url.path.endsWith('/breeds')) {
+            expect(request.url.queryParameters['limit'], '1');
+            return http.Response('[]', status);
+          }
+          return jsonResponse([catJson('without-breed')]);
+        });
+        await expectLater(
+          api.cats(),
+          throwsA(status == 403 ? CatFailure.access : CatFailure.empty),
+        );
+      }
+    },
+  );
 }
