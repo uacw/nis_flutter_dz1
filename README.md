@@ -23,7 +23,7 @@
 
 ## APK
 
-Для проверки на Android доступна [бета 0.0.4 с APK](https://github.com/uacw/nis_flutter_dz1/releases/tag/v0.0.4-beta). Учебный ключ уже включён в сборку.
+Для проверки на Android 7.0 и новее доступна [бета 0.0.5 с APK](https://github.com/uacw/nis_flutter_dz1/releases/tag/v0.0.5-beta). Учебный ключ уже включён в сборку.
 
 ## Запуск и проверки
 
