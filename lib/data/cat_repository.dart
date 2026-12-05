@@ -45,6 +45,9 @@ class CatRepository {
   Future<BreedPage> breeds(int page, BreedOrder order) =>
       _api.breeds(page, order);
 
+  Future<PhotoPage> breedPhotos(String breedId, int page) =>
+      _api.breedPhotos(breedId, page);
+
   Future<Uri?> breedImage(Breed breed) async {
     if (breed.image case final uri?) return uri;
     final id = breed.referenceImageId;

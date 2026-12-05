@@ -177,6 +177,9 @@ class _DiscoveryViewState extends State<DiscoveryView>
                                             available: ready,
                                             onPhotoError: () => model
                                                 .photoUnavailable(presentation),
+                                            onPhotoRetry: () =>
+                                                model.retryPhoto(presentation),
+                                            photoPhase: model.photoPhase,
                                           ),
                                         ),
                                       ),
@@ -240,6 +243,8 @@ class _CatCard extends StatelessWidget {
     required this.drag,
     required this.available,
     required this.onPhotoError,
+    required this.onPhotoRetry,
+    required this.photoPhase,
   });
 
   final Cat cat;
@@ -247,6 +252,8 @@ class _CatCard extends StatelessWidget {
   final double drag;
   final bool available;
   final VoidCallback onPhotoError;
+  final VoidCallback onPhotoRetry;
+  final PhotoPhase photoPhase;
 
   @override
   Widget build(BuildContext context) {
@@ -268,13 +275,18 @@ class _CatCard extends StatelessWidget {
               provider: provider,
               fit: BoxFit.cover,
               onError: onPhotoError,
+              onRetry: onPhotoRetry,
+              waiting: photoPhase == PhotoPhase.loading,
+              failed: photoPhase == PhotoPhase.failed,
             ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.center,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0xD9000000)],
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.center,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xD9000000)],
+                  ),
                 ),
               ),
             ),

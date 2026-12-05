@@ -2,14 +2,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/cat.dart';
 import '../data/cat_api.dart';
+import '../discovery/discovery_view.dart' show CatImageBuilder;
 import '../ui/breed_details.dart';
+import '../ui/cat_photo.dart';
 import '../ui/load_status.dart';
 import 'catalog_model.dart';
 
 class CatalogView extends StatefulWidget {
-  const CatalogView({super.key, required this.model});
+  const CatalogView({super.key, required this.model, this.imageFor = catImage});
 
   final CatalogModel model;
+  final CatImageBuilder imageFor;
 
   @override
   State<CatalogView> createState() => _CatalogViewState();
@@ -17,11 +20,21 @@ class CatalogView extends StatefulWidget {
 
 class _CatalogViewState extends State<CatalogView> {
   final _scroll = ScrollController();
+  late int _sortRevision;
 
   @override
   void initState() {
     super.initState();
+    _sortRevision = widget.model.sortRevision;
+    widget.model.addListener(_catalogChanged);
     _scroll.addListener(_nearEnd);
+  }
+
+  void _catalogChanged() {
+    if (_sortRevision != widget.model.sortRevision) {
+      _sortRevision = widget.model.sortRevision;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
   }
 
   void _nearEnd() {
@@ -33,6 +46,7 @@ class _CatalogViewState extends State<CatalogView> {
 
   @override
   void dispose() {
+    widget.model.removeListener(_catalogChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -66,16 +80,31 @@ class _CatalogViewState extends State<CatalogView> {
                           label: Text(order.label),
                           selected: model.order == order,
                           showCheckmark: false,
-                          onSelected: (_) {
-                            model.sort(order);
-                            if (_scroll.hasClients) _scroll.jumpTo(0);
-                          },
+                          onSelected: (_) => model.sort(order),
                         ),
                     ],
                   ),
                 ),
               ),
             ),
+            if (model.pendingOrder case final target?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (model.sorting)
+                      Text('Загружаем ${target.label}…')
+                    else if (model.sortFailure case final error?) ...[
+                      Flexible(child: Text(error.message)),
+                      TextButton(
+                        onPressed: () => model.sort(target),
+                        child: const Text('Повторить'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             Expanded(
               child: CustomScrollView(
                 controller: _scroll,
@@ -97,6 +126,7 @@ class _CatalogViewState extends State<CatalogView> {
                           key: ValueKey(breed.id),
                           breed: breed,
                           model: model,
+                          imageFor: widget.imageFor,
                         );
                       },
                     ),
@@ -137,10 +167,16 @@ class _CatalogViewState extends State<CatalogView> {
 }
 
 class _BreedTile extends StatefulWidget {
-  const _BreedTile({super.key, required this.breed, required this.model});
+  const _BreedTile({
+    super.key,
+    required this.breed,
+    required this.model,
+    required this.imageFor,
+  });
 
   final Breed breed;
   final CatalogModel model;
+  final CatImageBuilder imageFor;
 
   @override
   State<_BreedTile> createState() => _BreedTileState();
@@ -168,7 +204,8 @@ class _BreedTileState extends State<_BreedTile> {
               MaterialPageRoute<void>(
                 builder: (_) => BreedDetails(
                   breed: breed,
-                  photo: uri == null ? null : NetworkImage(uri.toString()),
+                  repository: widget.model.repository,
+                  imageFor: widget.imageFor,
                 ),
               ),
             ),
@@ -180,10 +217,13 @@ class _BreedTileState extends State<_BreedTile> {
                     color: theme.colorScheme.surfaceContainerHighest,
                     child: uri == null
                         ? placeholder
-                        : Image.network(
-                            uri.toString(),
+                        : Image(
+                            image: ResizeImage.resizeIfNeeded(
+                              420,
+                              null,
+                              widget.imageFor(uri),
+                            ),
                             fit: BoxFit.cover,
-                            cacheWidth: 420,
                             excludeFromSemantics: true,
                             errorBuilder: (_, _, _) => placeholder,
                           ),

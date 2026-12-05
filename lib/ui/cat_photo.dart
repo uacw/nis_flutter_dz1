@@ -3,9 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/cat_api.dart';
+import '../data/photo_cache.dart';
 
 ImageProvider<Object> catImage(Uri uri) =>
-    ResizeImage.resizeIfNeeded(960, null, NetworkImage(uri.toString()));
+    ResizeImage.resizeIfNeeded(960, null, CachedPhotoImage(uri));
+
+ImageProvider<Object> thumbnailImage(Uri uri) =>
+    ResizeImage.resizeIfNeeded(420, null, CachedPhotoImage(uri));
+
+ImageProvider<Object> fullPhotoImage(Uri uri) => CachedPhotoImage(uri);
 
 Future<void> prepareCatPhoto(Uri uri) async {
   final stream = catImage(uri).resolve(ImageConfiguration.empty);
@@ -30,32 +36,125 @@ Future<void> prepareCatPhoto(Uri uri) async {
   }
 }
 
-class CatPhoto extends StatelessWidget {
+/// Shared image loading, failure and retry presentation for all photo surfaces.
+class CatPhoto extends StatefulWidget {
   const CatPhoto({
     super.key,
     required this.provider,
     required this.fit,
     this.onError,
+    this.onRetry,
+    this.waiting = false,
+    this.failed = false,
+    this.placeholder,
   });
 
   final ImageProvider<Object> provider;
   final BoxFit fit;
   final VoidCallback? onError;
+  final VoidCallback? onRetry;
+  final bool waiting;
+  final bool failed;
+  final ImageProvider<Object>? placeholder;
+
+  @override
+  State<CatPhoto> createState() => _CatPhotoState();
+}
+
+class _CatPhotoState extends State<CatPhoto> {
+  int _attempt = 0;
+  bool _retrying = false;
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(CatPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider != widget.provider) {
+      _generation++;
+      _retrying = false;
+    }
+  }
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    final generation = _generation;
+    final provider = widget.provider;
+    final retry = widget.onRetry;
+    setState(() => _retrying = true);
+    await provider.evict();
+    final original = provider is ResizeImage
+        ? provider.imageProvider
+        : provider;
+    if (original is CachedPhotoImage) {
+      await (original.cache ?? sharedPhotoCache).invalidate(original.uri);
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _attempt++;
+      _retrying = false;
+    });
+    retry?.call();
+  }
+
+  Widget _failure() => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.filledTonal(
+          key: const ValueKey('photo_retry'),
+          tooltip: 'Повторить загрузку фото',
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh),
+        ),
+        const Text('Фото не загрузилось', textAlign: TextAlign.center),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    if (widget.waiting || _retrying) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (widget.failed) return _failure();
     return Image(
-      image: provider,
-      fit: fit,
+      key: ValueKey(_attempt),
+      image: widget.provider,
+      fit: widget.fit,
       excludeFromSemantics: true,
+      frameBuilder: (context, child, frame, synchronous) {
+        if (synchronous) return child;
+        return Stack(
+          fit: StackFit.passthrough,
+          alignment: Alignment.center,
+          children: [
+            if (frame == null)
+              if (widget.placeholder case final thumbnail?)
+                Image(
+                  image: thumbnail,
+                  fit: widget.fit,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) =>
+                      const Center(child: CircularProgressIndicator()),
+                )
+              else
+                const Center(child: CircularProgressIndicator()),
+            AnimatedOpacity(
+              opacity: frame == null ? 0 : 1,
+              duration: const Duration(milliseconds: 180),
+              child: child,
+            ),
+          ],
+        );
+      },
       errorBuilder: (context, _, _) {
-        final callback = onError;
+        final callback = widget.onError;
         if (callback != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) callback();
+            if (mounted) callback();
           });
         }
-        return const Center(child: Text('Фото недоступно'));
+        return _failure();
       },
     );
   }

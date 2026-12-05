@@ -36,6 +36,7 @@ enum BreedOrder {
 }
 
 typedef BreedPage = ({List<Breed> breeds, bool hasMore});
+typedef PhotoPage = ({List<BreedPhoto> photos, bool hasMore});
 
 class CatApi {
   CatApi(
@@ -92,7 +93,37 @@ class CatApi {
     return data is Map ? imageUrl(data['url']) : null;
   }
 
+  Future<PhotoPage> breedPhotos(String breedId, int page) async {
+    const size = 20;
+    final response = await _request(
+      'images/search',
+      query: {
+        'breed_ids': breedId,
+        'limit': '$size',
+        'page': '$page',
+        'order': 'ASC',
+        'has_breeds': '1',
+      },
+    );
+    final data = _decode(response);
+    if (data is! List) throw CatFailure.invalid;
+    final count = int.tryParse(response.headers['pagination-count'] ?? '');
+    return (
+      photos: data.map(BreedPhoto.parse).nonNulls.toList(growable: false),
+      hasMore: count == null
+          ? data.length == size
+          : data.isNotEmpty && (page * size + data.length < count),
+    );
+  }
+
   Future<Object?> _get(String path, {Map<String, String>? query}) async {
+    return _decode(await _request(path, query: query));
+  }
+
+  Future<http.Response> _request(
+    String path, {
+    Map<String, String>? query,
+  }) async {
     final base = _base;
     if (base == null ||
         base.scheme != 'https' ||
@@ -135,6 +166,10 @@ class CatApi {
         throw CatFailure.request;
     }
 
+    return response;
+  }
+
+  Object? _decode(http.Response response) {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {

@@ -55,6 +55,12 @@ Future<void> swipe(WidgetTester tester, double delta) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> warmPixel(WidgetTester tester) async {
+  await tester.runAsync(
+    () => precacheImage(pixel, tester.element(find.byType(Scaffold).first)),
+  );
+}
+
 void main() {
   testWidgets('starts without a key and shows the accessible retry', (
     tester,
@@ -71,6 +77,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(app());
+    await warmPixel(tester);
     await tester.pumpAndSettle();
     expect(find.text('Порода 1'), findsOneWidget);
     for (final id in [
@@ -151,7 +158,16 @@ void main() {
     await tester.tap(find.text('Порода из каталога'));
     await tester.pumpAndSettle();
     expect(find.text('Описание породы'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('5 из 5'), 100);
+    await tester.scrollUntilVisible(
+      find.text('5 из 5'),
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(BreedDetails),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('5 из 5'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -207,23 +223,32 @@ void main() {
     tester,
   ) async {
     final secondPhoto = Completer<void>();
+    var attempts = 0;
     await tester.pumpWidget(
       app(
-        preparePhoto: (uri) =>
-            uri.path == '/2.png' ? secondPhoto.future : Future.value(),
+        preparePhoto: (uri) => uri.path == '/2.png' && attempts++ == 0
+            ? secondPhoto.future
+            : Future.value(),
       ),
     );
+    await warmPixel(tester);
     await tester.pumpAndSettle();
     await tester.tap(element('like_button'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 280));
+    expect(find.text('Порода 2'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     secondPhoto.completeError(CatFailure.photo);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Фотография не загрузилась'), findsOneWidget);
+    expect(find.text('Фото не загрузилось'), findsOneWidget);
+    expect(find.byTooltip('Повторить загрузку фото'), findsOneWidget);
     expect(find.text('Лайки: 1'), findsOneWidget);
-    await tester.tap(element('retry_button'));
+    await tester.tap(element('photo_retry'));
+    await tester.pump();
+    await warmPixel(tester);
     await tester.pumpAndSettle();
-    expect(find.text('Порода 3'), findsOneWidget);
+    expect(find.text('Порода 2'), findsOneWidget);
+    expect(attempts, 2);
     expect(find.text('Лайки: 1'), findsOneWidget);
   });
 
@@ -247,6 +272,7 @@ void main() {
         },
       ),
     );
+    await warmPixel(tester);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
@@ -274,10 +300,36 @@ void main() {
     final photo = Completer<void>();
     await tester.pumpWidget(app(preparePhoto: (_) => photo.future));
     await tester.pump();
-    expect(find.textContaining('Ищем'), findsOneWidget);
+    expect(find.text('Порода 1'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     photo.complete();
     await tester.pump();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a late failed photo cannot change the next card', (
+    tester,
+  ) async {
+    final first = Completer<void>();
+    await tester.pumpWidget(
+      app(
+        preparePhoto: (uri) =>
+            uri.path == '/1.png' ? first.future : Future.value(),
+      ),
+    );
+    await warmPixel(tester);
+    await tester.pump();
+    expect(find.text('Порода 1'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(element('like_button'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump();
+    expect(find.text('Порода 2'), findsOneWidget);
+    first.completeError(CatFailure.photo);
+    await tester.pumpAndSettle();
+    expect(find.text('Порода 2'), findsOneWidget);
+    expect(find.text('Лайки: 1'), findsOneWidget);
+    expect(find.text('Фото не загрузилось'), findsNothing);
   });
 }

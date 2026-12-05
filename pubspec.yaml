@@ -7,10 +7,13 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  crypto: ^3.0.8
   flutter:
     sdk: flutter
   http: ^1.6.0
   material_ui: ^1.1.0
+  path_provider: ^2.1.6
+  photo_view: ^0.15.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

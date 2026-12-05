@@ -95,4 +95,66 @@ void main() {
     expect(model.order, BreedOrder.descending);
     expect(model.loading, isFalse);
   });
+
+  test(
+    'sort stays transactional, can be cancelled and ignores late pages',
+    () async {
+      final oldPage = Completer<http.Response>();
+      final cancelled = Completer<http.Response>();
+      final requested = <String>[];
+      var descendingRequests = 0;
+      final model = CatalogModel(
+        CatRepository(
+          apiWith((request) async {
+            final order = request.url.queryParameters['order']!;
+            final page = request.url.queryParameters['page']!;
+            requested.add('$order:$page');
+            if (order == 'ASC' && page == '0') return jsonResponse(breeds(20));
+            if (order == 'ASC') return oldPage.future;
+            descendingRequests++;
+            if (descendingRequests == 1) return cancelled.future;
+            if (descendingRequests == 2) return http.Response('', 503);
+            return jsonResponse([
+              {'id': 'z', 'name': 'Z'},
+            ]);
+          }),
+        ),
+      );
+      addTearDown(model.dispose);
+      await model.load();
+      final page = model.loadNext();
+      final firstSort = model.sort(BreedOrder.descending);
+      await model.sort(BreedOrder.descending);
+      await Future<void>.delayed(Duration.zero);
+      expect(requested, ['ASC:0', 'ASC:1', 'DESC:0']);
+      expect(model.breeds, hasLength(20));
+      expect(model.order, BreedOrder.ascending);
+      expect(model.pendingOrder, BreedOrder.descending);
+      await model.sort(BreedOrder.ascending);
+      expect(model.pendingOrder, isNull);
+      cancelled.complete(
+        jsonResponse([
+          {'id': 'old', 'name': 'Old'},
+        ]),
+      );
+      await firstSort;
+      expect(model.breeds.first.id, '0');
+      await model.sort(BreedOrder.descending);
+      expect(model.sortFailure, CatFailure.unavailable);
+      expect(model.pendingOrder, BreedOrder.descending);
+      expect(model.breeds, hasLength(20));
+      await model.sort(BreedOrder.descending);
+      expect(model.order, BreedOrder.descending);
+      expect(model.breeds.single.id, 'z');
+      expect(model.sortRevision, 1);
+      oldPage.complete(
+        jsonResponse([
+          {'id': 'late', 'name': 'Late'},
+        ]),
+      );
+      await page;
+      expect(model.breeds.single.id, 'z');
+      expect(model.loading, isFalse);
+    },
+  );
 }

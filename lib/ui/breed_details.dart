@@ -1,13 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/cat.dart';
+import '../data/cat_repository.dart';
+import '../discovery/discovery_view.dart' show CatImageBuilder;
+import '../gallery/breed_gallery.dart';
 import 'cat_photo.dart';
 
 class BreedDetails extends StatelessWidget {
-  const BreedDetails({super.key, required this.breed, this.photo});
+  const BreedDetails({
+    super.key,
+    required this.breed,
+    this.photo,
+    this.repository,
+    this.imageFor = catImage,
+  });
 
   final Breed breed;
   final ImageProvider<Object>? photo;
+  final CatRepository? repository;
+  final CatImageBuilder imageFor;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +41,14 @@ class BreedDetails extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            if (image != null) ...[
+            if (repository case final repository?) ...[
+              BreedGallery(
+                breed: breed,
+                repository: repository,
+                imageFor: imageFor,
+              ),
+              const SizedBox(height: 24),
+            ] else if (image != null) ...[
               Align(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(

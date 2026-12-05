@@ -13,6 +13,11 @@ class CatalogModel extends ChangeNotifier {
   CatFailure? _failure;
   int _page = 0;
   int _generation = 0;
+  int _sortGeneration = 0;
+  int _sortRevision = 0;
+  BreedOrder? _pendingOrder;
+  CatFailure? _sortFailure;
+  bool _sorting = false;
   bool _hasMore = true;
   bool _loading = false;
   bool _disposed = false;
@@ -22,6 +27,12 @@ class CatalogModel extends ChangeNotifier {
   CatFailure? get failure => _failure;
   bool get loading => _loading;
   bool get hasMore => _hasMore;
+  BreedOrder? get pendingOrder => _pendingOrder;
+  CatFailure? get sortFailure => _sortFailure;
+  bool get sorting => _sorting;
+  int get sortRevision => _sortRevision;
+
+  CatRepository get repository => _repository;
 
   Future<Uri?> image(Breed breed) => _repository.breedImage(breed);
 
@@ -30,14 +41,46 @@ class CatalogModel extends ChangeNotifier {
   }
 
   Future<void> sort(BreedOrder order) async {
-    if (_disposed || order == _order) return;
-    _generation++;
-    _order = order;
-    _breeds = const [];
-    _page = 0;
-    _loading = false;
-    _hasMore = true;
-    await loadNext();
+    if (_disposed) return;
+    if (order == _order) {
+      if (_pendingOrder != null) {
+        _sortGeneration++;
+        _pendingOrder = null;
+        _sortFailure = null;
+        _sorting = false;
+        notifyListeners();
+      }
+      return;
+    }
+    if (_sorting && _pendingOrder == order) return;
+    final generation = ++_sortGeneration;
+    _pendingOrder = order;
+    _sortFailure = null;
+    _sorting = true;
+    notifyListeners();
+    try {
+      final result = await _repository.breeds(0, order);
+      if (_disposed || generation != _sortGeneration) return;
+      final ids = <String>{};
+      final breeds = result.breeds.where((breed) => ids.add(breed.id)).toList();
+      if (breeds.isEmpty) throw CatFailure.empty;
+      _generation++;
+      _order = order;
+      _breeds = List.unmodifiable(breeds);
+      _page = 1;
+      _hasMore = result.hasMore;
+      _loading = false;
+      _failure = null;
+      _pendingOrder = null;
+      _sortRevision++;
+    } on CatFailure catch (failure) {
+      if (!_disposed && generation == _sortGeneration) _sortFailure = failure;
+    } finally {
+      if (!_disposed && generation == _sortGeneration) {
+        _sorting = false;
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> loadNext() async {

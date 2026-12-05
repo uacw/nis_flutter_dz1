@@ -36,6 +36,8 @@ class _MainAppState extends State<MainApp> {
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.imageCache.maximumSize = 100;
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 80 * 1024 * 1024;
     final api = widget.api ?? CatApi(_client = http.Client());
     final repository = CatRepository(api);
     _discovery = DiscoveryModel(repository, widget.preparePhoto)..load();
@@ -101,7 +103,7 @@ class _MainAppState extends State<MainApp> {
               ),
               TickerMode(
                 enabled: _tab == 1,
-                child: CatalogView(model: _catalog),
+                child: CatalogView(model: _catalog, imageFor: widget.imageFor),
               ),
             ],
           ),

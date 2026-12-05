@@ -10,6 +10,8 @@ enum CardPhase { loading, ready, leaving, failed }
 
 enum CardDecision { dislike, like }
 
+enum PhotoPhase { loading, ready, failed }
+
 typedef PreparePhoto = Future<void> Function(Uri photo);
 
 class DiscoveryModel extends ChangeNotifier {
@@ -27,12 +29,15 @@ class DiscoveryModel extends ChangeNotifier {
   int _presentation = 0;
   bool _disposed = false;
   bool _loading = false;
+  PhotoPhase _photoPhase = PhotoPhase.loading;
+  int _photoAttempt = 0;
 
   CardPhase get phase => _phase;
   Cat? get cat => _cat;
   CatFailure? get failure => _failure;
   int get likes => _likes;
   int get presentation => _presentation;
+  PhotoPhase get photoPhase => _photoPhase;
 
   Future<void> load() async {
     if (_disposed ||
@@ -56,15 +61,11 @@ class DiscoveryModel extends ChangeNotifier {
       if (_disposed) return;
       final candidate = _repository.takeCat();
       if (candidate == null) throw CatFailure.empty;
-      final imageFailure = await _photo(candidate.photo);
-      if (_disposed) return;
-      if (imageFailure != null) {
-        _photos.remove(candidate.photo);
-        throw imageFailure;
-      }
       _cat = candidate;
       _presentation++;
       _phase = CardPhase.ready;
+      _photoPhase = PhotoPhase.loading;
+      unawaited(_watchPhoto(candidate.photo, _presentation));
       _prepareUpcoming();
       _refillInBackground();
     } on CatFailure catch (failure) {
@@ -99,9 +100,36 @@ class DiscoveryModel extends ChangeNotifier {
         _presentation != presentation) {
       return;
     }
+    _photoAttempt++;
     _photos.remove(_cat?.photo);
-    _failure = CatFailure.photo;
-    _phase = CardPhase.failed;
+    _photoPhase = PhotoPhase.failed;
+    notifyListeners();
+  }
+
+  void retryPhoto(int presentation) {
+    if (_disposed ||
+        _phase != CardPhase.ready ||
+        _presentation != presentation ||
+        _cat == null) {
+      return;
+    }
+    _photos.remove(_cat!.photo);
+    _photoPhase = PhotoPhase.loading;
+    notifyListeners();
+    unawaited(_watchPhoto(_cat!.photo, presentation));
+  }
+
+  Future<void> _watchPhoto(Uri uri, int presentation) async {
+    final attempt = ++_photoAttempt;
+    final failure = await _photo(uri);
+    if (_disposed ||
+        presentation != _presentation ||
+        attempt != _photoAttempt ||
+        _cat?.photo != uri) {
+      return;
+    }
+    if (failure != null) _photos.remove(uri);
+    _photoPhase = failure == null ? PhotoPhase.ready : PhotoPhase.failed;
     notifyListeners();
   }
 
@@ -135,8 +163,8 @@ class DiscoveryModel extends ChangeNotifier {
     try {
       await _preparePhoto(uri);
       return null;
-    } on CatFailure catch (failure) {
-      return failure;
+    } catch (_) {
+      return CatFailure.photo;
     }
   });
 

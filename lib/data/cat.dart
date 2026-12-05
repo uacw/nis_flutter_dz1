@@ -68,6 +68,20 @@ class Cat {
   }
 }
 
+class BreedPhoto {
+  const BreedPhoto({required this.id, required this.url});
+
+  final String id;
+  final Uri url;
+
+  static BreedPhoto? parse(Object? value) {
+    if (value is! Map<String, dynamic>) return null;
+    final id = _text(value['id']);
+    final url = imageUrl(value['url']);
+    return id == null || url == null ? null : BreedPhoto(id: id, url: url);
+  }
+}
+
 String? _text(Object? value) {
   if (value is! String) return null;
   final text = value.trim();
